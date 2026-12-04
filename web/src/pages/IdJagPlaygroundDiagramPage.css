@@ -85,3 +85,8 @@
 .ijx .speed{display:inline-flex;align-items:center;gap:6px;font-size:.75rem;color:var(--th-text-muted)}
 .ijx .speed select{font:inherit;font-size:.75rem;padding:4px 8px}
 .ijx section p.why{border-left:3px solid var(--th-info);padding:4px 0 4px 10px;margin:0 0 10px;font-size:.78rem}
+
+/* The shared sheet also has .card (a grid with gaps) and .code (monospace type). Here a card is a diagram box and
+   figure.code is a titled panel with prose and buttons, so both keep the page's own layout and type. */
+.ijx .card { display: block; }
+figure.code { font: inherit; color: inherit; }

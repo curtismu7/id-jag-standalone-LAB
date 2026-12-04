@@ -61,7 +61,7 @@ what it fetched.
 
 | Object | What it is | The one thing that matters |
 | --- | --- | --- |
-| Deployment `id-jag-resource-as` | the kit's resource-as container (`ghcr.io/ping-sandbox/id-jag-resource-as`, built from `deploy/service.Dockerfile`, **linux/arm64** — the SE nodes are Graviton) | `ISSUER=https://<ras-host>.ping-demo.example.invalid/resource-as` — this exact string is the ID-JAG's audience and the access token's `iss` |
+| Deployment `id-jag-resource-as` | the kit's resource-as container (`ghcr.io/curtismu7/id-jag-resource-as`, built from `deploy/service.Dockerfile`, **linux/arm64** — the SE nodes are Graviton) | `ISSUER=https://<ras-host>.ping-demo.example.invalid/resource-as` — this exact string is the ID-JAG's audience and the access token's `iss` |
 | Service `id-jag-resource-as` | ClusterIP :80 | nothing exotic |
 | Ingress `id-jag-resource-as` | path route on the existing id-jag host | `rewrite-target /$2` with path `/resource-as(/|$)(.*)` — the container serves its root routes; the public URL keeps the path |
 
