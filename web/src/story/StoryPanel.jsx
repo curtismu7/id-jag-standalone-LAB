@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { usePresent } from "../present/PresentMode";
-import { STORIES, VERTICALS, storyForMode, verticalById } from "./stories";
+import { DEFAULT_VERTICAL, STORIES, VERTICALS, storyForMode, verticalById } from "./stories";
 import { fillAll } from "./fill";
 import { useCustomer } from "../customer/CustomerConfig";
 import "./StoryPanel.css";
@@ -13,11 +13,11 @@ const read = (k, fallback) => { try { return localStorage.getItem(k) ?? fallback
 const write = (k, v) => { try { localStorage.setItem(k, v); } catch { /* storage blocked: not remembered */ } };
 const jump = (n) => document.getElementById(`ijp-step-${n}`)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 
-export default function StoryPanel({ mode }) {
+export default function StoryPanel({ mode, onSignIn }) {
   const raw = storyForMode(mode);
   const customer = useCustomer();
   const [picked, setPicked] = useState(() => read(KEYS.vertical, null)); // the viewer's own choice; it beats the customer default
-  const verticalId = picked ?? customer.vertical ?? "generic";
+  const verticalId = picked ?? customer.vertical ?? DEFAULT_VERTICAL;
   const [path, setPath] = useState(() => (read(KEYS.path, "happy") === "blocked" ? "blocked" : "happy"));
   const [open, setOpen] = useState(() => read(KEYS.open, "open") !== "closed");
   const [localActive, setLocalActive] = useState(null);
@@ -76,6 +76,7 @@ export default function StoryPanel({ mode }) {
                     <p>{text(s).tell}</p>
                     <p className="story__say"><strong>Say:</strong> “{text(s).say}”</p>
                     <p className="story__why"><strong>Why it matters:</strong> {s.why}</p>
+                    {s.n === 1 && onSignIn && <button type="button" className="primary story__signin" onClick={onSignIn}>Sign in at PingFederate</button>}
                   </div>
                 )}
               </li>
@@ -92,7 +93,7 @@ export default function StoryPanel({ mode }) {
 
 /** The page's stories flattened into TalkTrackDialog steps (owner 2026-11-17: one pop-out talk track per page). */
 export function pageTalkSteps() {
-  const vertical = verticalById((() => { try { return localStorage.getItem(KEYS.vertical); } catch { return null; } })() || "generic");
+  const vertical = verticalById((() => { try { return localStorage.getItem(KEYS.vertical); } catch { return null; } })() || DEFAULT_VERTICAL);
   return STORIES.flatMap((raw) => {
     const story = fillAll(raw, vertical);
     return [

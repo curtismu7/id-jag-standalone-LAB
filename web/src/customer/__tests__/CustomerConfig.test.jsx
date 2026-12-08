@@ -62,7 +62,7 @@ describe("customer config in the story panel", () => {
   it("uses the customer's persona names", async () => {
     serve({ persona: { lena: "Priya" } });
     render(<AppShell><StoryPanel mode="byo" /></AppShell>);
-    expect(await screen.findByRole("heading", { name: /Priya reads shared data from Acme/ })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: /Priya reads shared data from/ })).toBeInTheDocument();
     expect(screen.queryByText(/Lena/)).toBeNull();
   });
 
@@ -86,10 +86,10 @@ describe("customer config in the story panel", () => {
     expect(screen.getByLabelText("Vertical")).toHaveValue("banking");
   });
 
-  it("falls back to generic for a vertical id this build does not have", async () => {
+  it("falls back to Ping Air for a vertical id this build does not have", async () => {
     serve({ vertical: "mining" });
     render(<AppShell><StoryPanel mode="byo" /></AppShell>);
     await new Promise((r) => setTimeout(r, 20));
-    expect(screen.getByLabelText("Vertical")).toHaveValue("generic");
+    expect(screen.getByLabelText("Vertical")).toHaveValue("airlines");
   });
 });

@@ -192,3 +192,7 @@
 /* "Open the resource AS" is an action, not prose: an external-link button. */
 a.ijp-extbtn { display: inline-block; padding: 0.3rem 0.8rem; margin: 0.25rem 0; border: 1px solid color-mix(in srgb, var(--ijp-red) 50%, var(--th-border)); border-radius: 6px; background: color-mix(in srgb, var(--ijp-red) 8%, var(--th-bg-page)); color: var(--th-text); font-weight: 600; text-decoration: none; box-shadow: 0 1px 2px var(--th-shadow); }
 a.ijp-extbtn:hover { background: color-mix(in srgb, var(--ijp-red) 16%, var(--th-bg-page)); border-color: var(--ijp-red); }
+
+/* Step 1 sign-in: the solid shared primary, large enough to find while scrolling. */
+button.ijp-btn.ijp-signin { align-self: flex-start; font-weight: 700; font-size: 1rem; padding: 0.7rem 1.6rem; background: var(--accent-gradient); color: var(--on-accent); }
+button.ijp-btn.ijp-signin:disabled { background: var(--accent-inactive-gradient); }
