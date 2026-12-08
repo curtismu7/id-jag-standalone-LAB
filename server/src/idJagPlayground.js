@@ -293,13 +293,14 @@ function exchangeRequest(req, scopeOverride, assertionXml) {
   return { s, auth: { Authorization: basic(clientId, saml ? secret('PF_SAML_CLIENT_SECRET') : issuerSecret(mode)) }, body, shown };
 }
 
-/** RFC 8693 exchange for an ID-JAG at the mode's issuer PingFederate, with the issuer-side refresh token or a signed SAML assertion. */
+/** Only an actual RFC 6749/ID-JAG token error is an OAuth refusal; a proxy's arbitrary `error` field is operational evidence. */
+const OAUTH_TOKEN_ERRORS = new Set(['invalid_request', 'invalid_client', 'invalid_grant', 'unauthorized_client', 'unsupported_grant_type', 'invalid_scope', 'invalid_target']);
 async function mintIdJag(req, scopeOverride, assertionXml) {
   const { s, auth, body, shown } = exchangeRequest(req, scopeOverride, assertionXml);
   const r = await postForm(s.idp.tokenEndpoint, body, auth);
   if (r.status !== 200 || !r.data?.access_token) {
     throw Object.assign(new Error(`${s.idp.name} refused the exchange (HTTP ${r.status} ${r.data?.error || ''})`),
-      { upstreamStatus: r.status, upstreamError: r.data?.error, upstreamErrorDescription: r.data?.error_description });
+      { ...(OAUTH_TOKEN_ERRORS.has(r.data?.error) && { upstreamStatus: r.status }), upstreamError: r.data?.error, upstreamErrorDescription: r.data?.error_description });
   }
   return { idJag: r.data.access_token, request: shown };
 }
@@ -797,7 +798,7 @@ async function issueIdJag(req, res, assertionXml) {
     });
   } catch (err) {
     if (!guard.current()) return staleAgentRun(res);
-    if (err.upstreamStatus) return res.status(err.upstreamStatus).json({ error: err.upstreamError || 'invalid_request', error_description: err.upstreamErrorDescription || err.message });
+    if (err.upstreamStatus) return res.status(err.upstreamStatus).json({ error: err.upstreamError, error_description: err.upstreamErrorDescription || err.message });
     return res.status(502).json({ error: 'id_jag_issue_failed', message: err.message });
   }
 }
@@ -879,6 +880,7 @@ router.post('/inspect', requireReal, async (req, res) => {
   const guard = agentRunGuard(req);
   if (guard.stale) return staleAgentRun(res);
   const pg = req.session?.idJagPlayground;
+  if (req.body?.runId && pg?.agentRunId !== undefined && pg.agentRunId !== req.body.runId) return staleAgentRun(res);
   if (!pg?.idJag) return res.status(409).json({ error: 'no_id_jag', message: 'Issue an ID-JAG first.' });
   const s = settingsFor(req);
   try {
@@ -1191,8 +1193,8 @@ router.post('/negative/:id', requireReal, async (req, res) => {
       error_description: r.data.error_description || null, request: r.request });
   } catch (err) {
     if (!guard.current()) return staleAgentRun(res);
-    if (err.upstreamStatus) return res.status(err.upstreamStatus).json({ error: err.upstreamError || 'invalid_request', error_description: err.upstreamErrorDescription || err.message });
-    res.status(502).json({ id: req.params.id, ...test, pass: false, note: err.message });
+    if (err.upstreamStatus) return res.status(err.upstreamStatus).json({ error: err.upstreamError, error_description: err.upstreamErrorDescription || err.message });
+    res.status(502).json({ id: req.params.id, ...test, pass: false, error: 'id_jag_issue_failed', note: err.message });
   }
 });
 

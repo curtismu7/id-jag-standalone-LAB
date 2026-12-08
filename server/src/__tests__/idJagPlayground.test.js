@@ -696,6 +696,39 @@ describe('Agent runs under the production express-session middleware', () => {
     expect(fetchMock).toHaveBeenCalledTimes(id === 'replay' ? 4 : 3);
   });
 
+  it('rejects inspection of a newer token under the previous run ID', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'run-a' }) }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    fetchMock.mockResolvedValueOnce(reply(200, { keys: [] }));
+    expect((await agentPost('/inspect', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'run-b' }) }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000b')).status).toBe(200);
+    expect(await agentPost('/inspect', {}, '00000000-0000-4000-8000-00000000000a')).toMatchObject({ status: 409, body: { error: 'stale_agent_run' } });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['rate limiting without an OAuth payload', 429, {}],
+    ['a non-OAuth proxy response', 404, { error: 'proxy_not_found', message: 'No route' }],
+    ['an HTML/non-JSON upstream error', 404, {}],
+    ['a missing token in a nominal success', 200, {}],
+  ])('does not invent an OAuth refusal for %s', async (_name, status, data) => {
+    fetchMock.mockResolvedValueOnce(reply(status, data));
+    const res = await agentPost('/issue', {});
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe('id_jag_issue_failed');
+    expect(res.body.error).not.toBe('invalid_request');
+    expect(res.body.message).toContain(`HTTP ${status}`);
+  });
+
+  it('does not invent an OAuth refusal for a negative-test setup failure', async () => {
+    fetchMock.mockResolvedValueOnce(reply(429, {}));
+    const res = await agentPost('/negative/replay', {});
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ error: 'id_jag_issue_failed', id: 'replay', pass: false });
+    expect(res.body.error).not.toBe('invalid_request');
+  });
+
   it('classifies a stale transport failure as the cancelled run, not an upstream error', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }));
     const runId = (await agentPost('/issue', {})).body.runId;

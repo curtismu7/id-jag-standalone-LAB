@@ -82,6 +82,14 @@ describe("ID-JAG agent prompts", () => {
     expect(run.hops.find((h) => h.kind === "api-call").verdict).toBe("error");
   });
 
+  test.each(["issue", "negative/replay"])("an issuer operational failure at /%s is ERROR without an OAuth decision", async (path) => {
+    const client = { post: vi.fn(async () => { throw Object.assign(new Error("Bad gateway"), { response: { status: 502, data: { error: "id_jag_issue_failed", message: "Stub issuer failed (HTTP 429)" } } }); }) };
+    const run = await runIdJagAgent(path === "issue" ? "Get my account data" : "Show what happens when I replay a redeemed ID-JAG", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.verdict === "error").decision).toBeUndefined();
+    expect(run.decision.outcome).not.toBe("DENY");
+  });
+
   test("a wrapped OAuth redemption refusal is DENY with the upstream payload", async () => {
     const data = { request: { endpoint: "POST https://mcp-as.example.com/token" }, status: 400, response: { error: "invalid_scope", error_description: "Scope refused by stub AS" }, token: null };
     const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : url.endsWith("/inspect") ? { checks: [] } : data })) };
