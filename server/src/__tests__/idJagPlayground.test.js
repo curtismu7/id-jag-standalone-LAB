@@ -252,6 +252,21 @@ describe('flow keeps every raw token server-side (pf-as, configured)', () => {
     expect(sentForm(1).get('scope')).toBe('admin:delete');
   });
 
+  it.each([
+    ['an arbitrary proxy error', 404, { error: 'proxy_not_found' }],
+    ['rate limiting', 429, { error: 'rate_limited' }],
+    ['a missing/non-JSON payload', 429, {}],
+    ['an upstream server failure', 502, { error: 'invalid_grant' }],
+  ])('negative tests: %s is not a passing refusal', async (_name, status, data) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockResolvedValueOnce(reply(status, data));
+    const res = await post(appWith(signedIn()), '/pg/negative/scope-not-granted');
+    expect(res.status).toBe(200);
+    expect(res.body.pass).toBe(false);
+    expect(res.body.status).toBe(status);
+    expect(res.body.error).toBe(data.error || null);
+  });
+
   it('negative tests: bad-signature tampers, client-mismatch swaps the client', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() })).mockResolvedValueOnce(reply(400, { error: 'invalid_grant' }));
     expect((await post(appWith(signedIn()), '/pg/negative/bad-signature')).body.pass).toBe(true);

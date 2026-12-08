@@ -47,7 +47,7 @@ function httpPart(value, fallback = {}) {
 }
 const bodyOf = (error) => error?.response?.data || { error: "request_failed", error_description: error?.message || "The playground step failed." };
 const refusalText = (d) => [d?.error, d?.error_description, d?.message, d?.note].filter(Boolean).join(": ") || "The playground did not return a result.";
-const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status === "number" && r.status >= 400 && r.status < 500 && typeof r?.error === "string";
+const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status === "number" && r.status >= 400 && r.status < 500 && typeof r?.error === "string" && OAUTH_ERRORS.has(r.error);
 // The adapter sees the playground's own HTTP errors too: validate a status with its OAuth payload,
 // never treat an arbitrary 401/403/4xx as proof of an authorization decision.
 // RFC 6749 token errors plus RFC 6750 protected-resource errors. Local playground failures are not decisions.

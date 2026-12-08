@@ -1188,7 +1188,7 @@ router.post('/negative/:id', requireReal, async (req, res) => {
       r = await redeem(idJag, { ...ctx, scope: 'admin:delete' });
     }
     if (!guard.current()) return staleAgentRun(res);
-    const refused = r.status >= 400 && !r.data.access_token;
+    const refused = r.status >= 400 && r.status < 500 && OAUTH_TOKEN_ERRORS.has(r.data.error) && !r.data.access_token;
     res.json({ id: req.params.id, ...test, pass: refused, status: r.status, error: r.data.error || null,
       error_description: r.data.error_description || null, request: r.request });
   } catch (err) {

@@ -63,6 +63,29 @@ describe("ID-JAG agent prompts", () => {
     expect(client.post).toHaveBeenCalledTimes(1);
   });
 
+  test.each([
+    ["an arbitrary proxy error", 404, "proxy_not_found"],
+    ["rate limiting", 429, "rate_limited"],
+    ["a missing/non-JSON payload", 429, null],
+    ["an upstream server failure", 502, "invalid_grant"],
+  ])("a negative-test %s is ERROR, never DENY", async (_name, status, error) => {
+    // Mirror the reviewer’s contradictory pass:true boundary as well as the corrected server response.
+    const client = { post: vi.fn().mockResolvedValue({ data: { pass: true, status, error } }) };
+    const run = await runIdJagAgent("Ask for a scope the ID-JAG did not grant", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops[0]).toMatchObject({ verdict: "error" });
+    expect(run.hops[0].decision).toBeUndefined();
+    expect(run.decision.outcome).not.toBe("DENY");
+    expect(client.post).toHaveBeenCalledTimes(1);
+  });
+
+  test("a negative-test result needs a genuine OAuth error, not just pass and status", async () => {
+    const client = { post: vi.fn().mockResolvedValue({ data: { pass: true, status: 400, error: "invalid_scope" } }) };
+    const run = await runIdJagAgent("Ask for a scope the ID-JAG did not grant", { client });
+    expect(run.outcome).toBe("DENY");
+    expect(run.hops[0].decision).toMatchObject({ outcome: "DENY", by: "resource authorization server" });
+  });
+
   test("a failed MCP tool is not called an authorization refusal", async () => {
     const client = { post: vi.fn(async (url, body) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } }
       : url.endsWith("/inspect") ? { checks: [] }
