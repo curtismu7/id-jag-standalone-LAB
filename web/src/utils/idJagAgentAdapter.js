@@ -29,8 +29,8 @@ export async function prepareLiveRun(client, signal) {
 }
 
 function errorData(value) {
-  const { endpoint, url, method, body, ...rest } = value || {};
-  return { ...rest, body: body ?? rest };
+  const { endpoint, url, method, body, response, ...rest } = value || {};
+  return { ...rest, ...(response && typeof response === "object" ? response : {}), body: body ?? rest };
 }
 function httpPart(value, fallback = {}) {
   if (!value) return fallback;
@@ -54,15 +54,15 @@ const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status ===
 const OAUTH_ERRORS = new Set(["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "invalid_target", "access_denied", "invalid_token", "insufficient_scope"]);
 const isOAuthRefusal = (e) => {
   const data = e?.response?.data;
-  const status = data?.mcpStatus ?? e?.response?.status;
+  const status = data?.mcpStatus ?? (data?.response?.error ? data?.status : e?.response?.status);
   const code = data?.error || data?.response?.error;
   return typeof status === "number" && status >= 400 && status < 500 && typeof code === "string" && OAUTH_ERRORS.has(code);
 };
 function failureHop(error, kind, from, to, next, live) {
   const data = bodyOf(error);
-  const status = error?.response?.status;
+  const status = data?.status ?? data?.mcpStatus ?? error?.response?.status;
   const verdict = isOAuthRefusal(error) ? "deny" : "error";
-  return next(kind, from, to, verdict, { ...data, status }, verdict === "deny" ? { decision: { outcome: "DENY", by: "existing playground authorization checks", reasons: [refusalText(data)] } } : {}, live);
+  return next(kind, from, to, verdict, { ...data, status }, verdict === "deny" ? { decision: { outcome: "DENY", by: "existing playground authorization checks", reasons: [refusalText(data.response || data)] } } : {}, live);
 }
 
 // Only status values returned by inspect() or preflight are mapped. Missing results stay skipped, never become passes.
@@ -153,7 +153,7 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
     try {
       redeemed = (await post("/redeem")).data;
       const failed = redeemed.status >= 400;
-      const refusal = !failed && typeof redeemed.status === "number" && redeemed.status < 500 && OAUTH_ERRORS.has(redeemed.response?.error);
+      const refusal = typeof redeemed.status === "number" && redeemed.status >= 400 && redeemed.status < 500 && OAUTH_ERRORS.has(redeemed.response?.error);
       const verdict = typeof redeemed.status !== "number" ? "error" : refusal ? "deny" : !failed ? (redeemed.token?.claims ? "ok" : "error") : "error";
       next("api-call", "bff", "mcp-as", verdict, redeemed, {
         before: inspection?.claims, after: redeemed.token?.claims,
@@ -197,7 +197,7 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
     reply: outcome === "PERMIT" ? last?.response?.body?.text
       : outcome === "ERROR" ? `The playground could not complete the run. ${refusalText(last?.response?.body) || (last?.kind === "gateway-check" ? "Inspection or gateway verification did not complete." : "The engine step did not complete.")}`
         : outcome === "HOLD" ? `The existing playground skipped this test. ${refusalText(lastRan?.response?.body)}`
-          : `The existing playground refused the request. ${refusalText(lastRan?.response?.body)}`,
+          : `The existing playground refused the request. ${refusalText(lastRan?.response)}`,
     decision: { outcome, text: outcome === "ERROR" ? "The playground could not complete the run; later checks are skipped. This is not an authorization refusal." : outcome === "DENY" ? "The existing engine refused the request; no tool result is claimed." : outcome === "HOLD" ? "The existing engine did not run this test; no authorization decision is claimed." : "The ID-JAG was inspected, redeemed and used for the resource call returned by the engine." },
   };
 }

@@ -1152,8 +1152,11 @@ const NEGATIVE_TESTS = {
 router.get('/negative', (_req, res) => res.json(Object.entries(NEGATIVE_TESTS).map(([id, t]) => ({ id, ...t }))));
 
 router.post('/negative/:id', requireReal, async (req, res) => {
+  const runId = req.body?.runId;
+  if (runId !== undefined && !AGENT_RUN_ID.test(runId)) return res.status(400).json({ error: 'invalid_agent_run' });
+  // A negative test is a complete fresh Agent run, not a continuation of the previous issue.
+  beginAgentRun(req, runId || null);
   const guard = agentRunGuard(req);
-  if (guard.stale) return staleAgentRun(res);
   const test = NEGATIVE_TESTS[req.params.id];
   if (!test) return res.status(404).json({ error: 'unknown_test' });
   const byo = modeOf(req) === 'byo';

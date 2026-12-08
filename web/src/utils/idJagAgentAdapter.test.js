@@ -82,6 +82,53 @@ describe("ID-JAG agent prompts", () => {
     expect(run.hops.find((h) => h.kind === "api-call").verdict).toBe("error");
   });
 
+  test("a wrapped OAuth redemption refusal is DENY with the upstream payload", async () => {
+    const data = { request: { endpoint: "POST https://mcp-as.example.com/token" }, status: 400, response: { error: "invalid_scope", error_description: "Scope refused by stub AS" }, token: null };
+    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : url.endsWith("/inspect") ? { checks: [] } : data })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run).toMatchObject({ outcome: "DENY" });
+    expect(run.hops.find((h) => h.kind === "api-call")).toMatchObject({ verdict: "deny", response: { status: 400, error_description: "Scope refused by stub AS" }, decision: { outcome: "DENY" } });
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("skip");
+    expect(client.post).toHaveBeenCalledTimes(3);
+  });
+
+  test("the real rejected HTTP 422 redemption wrapper is DENY", async () => {
+    const client = { post: vi.fn(async (url) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      if (url.endsWith("/inspect")) return { data: { checks: [] } };
+      throw Object.assign(new Error("HTTP 422"), { response: { status: 422, data: { request: { endpoint: "POST https://mcp-as.example.com/token" }, status: 400, response: { error: "invalid_scope", error_description: "Scope refused by stub AS" }, token: null } } });
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("DENY");
+    expect(run.hops.find((h) => h.kind === "api-call")).toMatchObject({ verdict: "deny", response: { status: 400, error_description: "Scope refused by stub AS" }, decision: { reasons: ["invalid_scope: Scope refused by stub AS"] } });
+    expect(run.reply).toContain("invalid_scope: Scope refused by stub AS");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("skip");
+  });
+
+  test("an OAuth wrapper without its upstream status is ERROR, not an invented refusal", async () => {
+    const client = { post: vi.fn(async (url) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      if (url.endsWith("/inspect")) return { data: { checks: [] } };
+      throw Object.assign(new Error("HTTP 422"), { response: { status: 422, data: { response: { error: "invalid_scope", error_description: "Unverifiable upstream status" } } } });
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "api-call")).toMatchObject({ verdict: "error", response: { status: 422 } });
+    expect(run.hops.find((h) => h.kind === "api-call").decision).toBeUndefined();
+  });
+
+  test("the real HTTP 422 redemption transport failure is ERROR, not an authorization refusal", async () => {
+    const client = { post: vi.fn(async (url) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      if (url.endsWith("/inspect")) return { data: { checks: [] } };
+      throw Object.assign(new Error("HTTP 422"), { response: { status: 422, data: { status: 503, response: { error: "upstream_unavailable", message: "Stub AS unavailable" } } } });
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "api-call")).toMatchObject({ verdict: "error", response: { status: 503, message: "Stub AS unavailable" } });
+    expect(run.hops.find((h) => h.kind === "api-call").decision).toBeUndefined();
+  });
+
   test("an arbitrary HTTP 4xx redemption response is an error, not an OAuth refusal", async () => {
     const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : url.endsWith("/inspect") ? { checks: [] } : { status: 422, response: { message: "Not an OAuth decision" } } })) };
     const run = await runIdJagAgent("Get my account data", { client });

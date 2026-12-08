@@ -685,6 +685,17 @@ describe('Agent runs under the production express-session middleware', () => {
     expect((await storedSession()).idJagPlayground).toBeUndefined();
   });
 
+  it.each(['replay', 'bad-signature', 'client-mismatch', 'scope-not-granted'])('starts a fresh Agent generation for %s after an earlier issue', async (id) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'issue-a' }) }))
+      .mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'negative-b' }) }));
+    if (id === 'replay') fetchMock.mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    fetchMock.mockResolvedValueOnce(reply(400, { error: 'invalid_grant' }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    const negative = await agentPost(`/negative/${id}`, {}, '00000000-0000-4000-8000-00000000000b');
+    expect(negative).toMatchObject({ status: 200, body: { id, pass: true, error: 'invalid_grant' } });
+    expect(fetchMock).toHaveBeenCalledTimes(id === 'replay' ? 4 : 3);
+  });
+
   it('classifies a stale transport failure as the cancelled run, not an upstream error', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }));
     const runId = (await agentPost('/issue', {})).body.runId;
