@@ -11,7 +11,23 @@ if (typeof globalThis.localStorage?.clear !== "function") {
   Object.defineProperty(globalThis, "localStorage", { value: globalThis.jsdom.window.localStorage, configurable: true });
 }
 
-// jsdom has no ResizeObserver; @xyflow/react needs one to mount.
+// Browser DOM APIs used by the shared evidence/topology kit which jsdom does not implement.
 if (typeof globalThis.ResizeObserver === "undefined") {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 }
+if (!globalThis.Element.prototype.scrollIntoView) {
+  globalThis.Element.prototype.scrollIntoView = function scrollIntoView() {};
+}
+if (typeof globalThis.DOMMatrixReadOnly !== "function") {
+  class DOMMatrixReadOnly {
+    constructor() { this.m22 = 1; this.m41 = 0; this.m42 = 0; }
+  }
+  globalThis.DOMMatrixReadOnly = DOMMatrixReadOnly;
+  if (globalThis.jsdom) globalThis.jsdom.window.DOMMatrixReadOnly = DOMMatrixReadOnly;
+  else if (typeof window !== "undefined") window.DOMMatrixReadOnly = DOMMatrixReadOnly;
+}
+// jsdom has no layout; shared React Flow fixtures use representative card dimensions.
+Object.defineProperties(globalThis.HTMLElement.prototype, {
+  offsetWidth: { configurable: true, get() { return 200; } },
+  offsetHeight: { configurable: true, get() { return 80; } },
+});

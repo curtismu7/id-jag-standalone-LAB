@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import api from "../services/api";
 import AppShell from "../AppShell";
 
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => { window.history.replaceState(null, "", "/details"); localStorage.clear(); });
 const respond = (status, body) => vi.fn(() => Promise.resolve({ status, text: () => Promise.resolve(body) }));
 
 describe("api client", () => {
@@ -30,10 +31,11 @@ describe("app shell", () => {
     localStorage.setItem("idjag.theme", "light");
     render(<AppShell><p>child</p></AppShell>);
     expect(document.documentElement.dataset.theme).toBe("light");
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: "dark" } });
+    fireEvent.click(screen.getByTestId("view-menu"));
+    fireEvent.click(screen.getByTestId("view-theme-dark"));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem("idjag.theme")).toBe("dark");
-    expect(screen.getByRole("link", { name: "Playground" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Show details" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Trusted IdPs" })).toHaveAttribute("href", "/trusted-idps");
     expect(screen.getByRole("link", { name: "Setup guides" })).toHaveAttribute("href", "/guides");
     expect(screen.getByRole("link", { name: "Learn" })).toHaveAttribute("href", "/learn");
@@ -57,7 +59,7 @@ describe("app shell", () => {
     vi.stubGlobal("fetch", respond(401, '{"error":"not_signed_in"}'));
     render(<AppShell><p>child</p></AppShell>);
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByTestId("sign-out")).toBeNull();
   });
 
   it("shows the signed-in user, an admin badge, and a same-origin POST sign-out", async () => {
@@ -66,8 +68,21 @@ describe("app shell", () => {
     render(<AppShell><p>child</p></AppShell>);
     expect(await screen.findByText("Ada")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
-    const out = screen.getByRole("button", { name: "Sign out" });
-    expect(out.closest("form")).toHaveAttribute("action", "/auth/logout");
-    expect(out.closest("form")).toHaveAttribute("method", "post");
+    fireEvent.click(screen.getByTestId("who"));
+    const out = screen.getByRole("menuitem", { name: "Sign out" });
+    const form = document.querySelector("form[action='/auth/logout'][method='post']");
+    expect(form).not.toBeNull();
+    const submit = vi.spyOn(form, "submit").mockImplementation(() => {});
+    fireEvent.click(out);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(out.closest("[data-admin-only]")).toBeNull();
+  });
+
+  it("resets the details run through the existing restart API", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 200 : 401, url === "/api/id-jag-playground/restart" ? '{"ok":true}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AppShell><p>child</p></AppShell>);
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/id-jag-playground/restart", expect.objectContaining({ method: "POST", body: "{}" })));
   });
 });

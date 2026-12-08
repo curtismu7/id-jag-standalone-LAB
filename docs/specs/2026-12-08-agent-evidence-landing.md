@@ -1,77 +1,55 @@
-# ID-JAG opens on Agent + Evidence
+# ID-JAG: Console first, Show details = Agent + Evidence
 
-**Date / owner:** 2026-12-08 / curtismu7  
-**Audience:** colleagues exploring token exchange with or without tenant credentials.  
-**Scope:** `feat/agent-evidence`, based on `origin/main` `415f642`; one reviewed, unmerged PR.
+**Date / owner:** 2026-12-08 / curtismu7
+**Scope:** `feat/agent-evidence`; Tier 2; one reviewed, draft, unmerged PR.
+**Status:** **BLOCKED: kit, `ConsoleViews` not published.** Shared main does not contain `ConsoleViews`; closed, unmerged PR #1162 does not unblock this lab. Do not hand-build Console or substitute `ConsumerViews`.
 
 ## What and why
 
-Make **Agent + Evidence** the landing tab and keep every existing destination and playground
-control. The standard two-column page turns one prompt into an actual ID-JAG playground run,
-then exposes only that run's requests, token claims, decisions and failures. No model, invented
-success or tenant discovery is added.
+The lab must open on the standard **Console**. **Show details** must open **Agent + Evidence** on the same run. Until the shared Console is available, `/details` carries the provisional Agent + Evidence implementation and `/` is an explicit blocked page with a link to open it. The existing playground, secondary pages, Story, presenter mode, authentication, talk track and branding remain.
 
-## User experience
+## Console contract, pending the shared component
 
-- The compact introduction names the lab and shows the current mode; `AgentColumn` is left and
-  `EvidenceColumn` right at desktop width, stacking at phone width.
-- One accessible **All prompts** `<select>` offers the existing bearer, mTLS, PoP, missing/sub
-  claims and federation prompt catalogue, grouped meaningfully. There are no starter chips.
-  Choosing a prompt fills the controlled composer without sending it; **Send** runs it.
-  Free text stays supported. Every wait uses the vendored dancing Ping mark.
-- The evidence views remain **Sequence**, **Movie reel**, **Topology**, **Tokens**, **Flow**,
-  in that order, with the existing step-details interaction and the explainer below the columns.
-- A shared `AgentRunLayout` supplies the chat and evidence fold/dock adaptations. Existing
-  Playground, Diagram, Inspect, Learn, Guides, Story, presenter mode and theme controls remain.
+- Introduction, four numbered steps and a collapsed **Understand the APIs** guide using example hosts.
+- Five prompts are the existing engine's actual operations: account data through ID-JAG; replayed ID-JAG; tampered signature; different redeeming client; and a scope not granted. Do not advertise bearer, mTLS, PoP, missing-claim or federation scenarios that this adapter does not run.
+- **Console presets fill the composer and auto-submit; used presets remain highlighted. Typed prompts require Send.** This supersedes the older shared preset-only-send wording for Console. Agent + Evidence's **All prompts** dropdown remains fill-then-Send unless its specification changes.
+- Request-flow diagram, Chat and Activity; separate Request/Response disclosures; collapsible/resizable Activity and token panels. Tokens use shared `TokensView` / `RawToken`, never a lab token viewer. No lab CSS puts `overflow` or fixed `max-height` on `.agentcol__dock`.
+- Both views share the same agent conversation and run: switching never re-runs or resets it.
 
-## Implementation contract
+## Agent + Evidence contract, implemented here
 
-- Vendor the complete merged-main `agent-run`, `evidence`, `json`, `diagram-kit`, `hop-detail`,
-  `mode`, `top-menu` and `floating-dialog` kits plus the current CSS/official Ping logo. Do not
-  edit vendored sources; repin every managed file. Put lab styling in a new page/adapter layer.
-- Add a deterministic `idJagAgentAdapter`: normalize and match prompt text to the existing
-  scenario catalogue, call the existing ID-JAG playground engine/resource-authorization helper,
-  and normalize its actual result into standard agent turns and five-view evidence. No network
-  access occurs in tests; Live/Real sign-in and mode behavior still use the existing auth and
-  mode-status UI, and non-Mock runs are never given a permissive bypass.
-- Derive evidence strictly from observed run stages and decoded, redacted claims. A stage that
-  did not run is `skipped`, never passed. Record request/response correlation where the engine
-  supplies it. The backend is changed only if existing engine data cannot support this mapping.
+- `AgentColumn` left and `EvidenceColumn` right, stacking on small screens; the current mode has a **MOCK** or **REAL** badge.
+- The five existing prompts are grouped in one accessible **All prompts** `<select>`. Selecting fills the composer without sending; typed input and Send work as before. Empty submissions and duplicate sends while running are refused. Start over clears the run and ignores an in-flight reply.
+- **Sequence**, **Movie reel**, **Topology**, **Tokens**, **Flow**, the Decision/step detail and the existing explainer are retained.
+- A deterministic adapter calls exactly the playground's issue, inspect, negative-test, redeem, tools/list and tools/call operations. No model is used and unknown free text follows the ordinary account-data flow.
+- Evidence is derived only from engine responses and redacted decoded claims. No fabricated approvals, tokens, calls or checks. Unreached steps are `skip`; skipped negative tests are `HOLD`; OAuth refusals are `DENY`; failed MCP calls, HTTP 5xx responses and preflight transport failures are `ERROR`, never authorization refusals. `PERMIT` requires every actual continuation step to complete.
+- Real chooses the existing `pf-as` mode and runs its existing preflight/sign-in gates before issuing a token. Every Real assertion is stub-tested; no tenant-backed test is permitted.
 
-## Acceptance criteria
+## Acceptance and verification
 
-1. Landing renders the standard page and all five views; an **All prompts** selection populates
-   the composer and Send produces evidence from the corresponding actual Mock engine result.
-2. Bearer, DPoP/mTLS/PoP and federation examples show their real hop/evidence differences;
-   successful and failed exchanges never fabricate a token or approval.
-3. Unknown free text follows the selected existing playground scenario deterministically, with
-   no model call. Empty input is not sent; repeated Send while running cannot duplicate a run.
-4. Live/Real preserves mandatory existing sign-in and authorization checks. Unavailable,
-   unauthenticated, Ping Federate–only and Real-mock-refused combinations retain their reasons.
-5. Existing tabs, playground variants, story/presenter navigation and talk-track button names
-   continue to work. Responsive evidence and stateful pane controls meet standard criteria 21–28.
-6. Full tests/build/doctor/forbidden checks and `check-agent-standard.mjs --enforce` pass,
-   including criteria 24–28. Mock-only Docker health/info/browser flow and local RunObservability
-   clean-mock `trace off` behavior pass. The already-blocked `e2e:provenance` work is reported,
-   not enabled or silently claimed.
-7. Inspected Playwright evidence covers 1600 and 375 px, light and dark, all five views, step
-   detail, a success, a refusal and retained tabs. No overflow, overlap, unreachable control,
-   console error or accessibility regression is present. Independent review approves the exact
-   saved diff. The PR is ready, CI is green, and it is not merged.
+1. Kits are copied byte for byte from their identified canonical sources, never edited, and each managed file has a verified pin.
+2. Full web/server/resource/MCP/script tests, build, doctor, forbidden/security/pin/UI checks pass, or a precisely identified pre-existing/blocking gate is reported.
+3. An isolated Mock-only container proves health/info and browser behavior without switching modes, reading a settings file or contacting a tenant. No running app is restarted.
+4. Browser evidence covers 1600 and 375px, light and dark, the blocked Console, the linked Details page, long input, success, refusal, step details and all five evidence views. Verify no console errors or off-origin calls and preserve every retained navigation/control.
+5. The specification, `docs/FINAL-UI-CONVERSION.md`, draft PR body and both tracker rows reflect the kit blocker and actual verification. An independent reviewer receives the exact pushed diff. The PR remains draft and unmerged.
+
+### Verification on this branch — 2026-12-08
+
+- Fresh Node `v26.8.2` full suite: **3,142 passed** (web 1,889, hop-detail 31, server 958, resource-AS 76, MCP 24, scripts 164). Air offload was unavailable, so the permitted local fallback was used.
+- Build: **640 modules**, 7.89 seconds; doctor **4/4**; forbidden-string current-tree scan **579 files**; canonical stylesheet and all **nine** pin-history checks pass.
+- Isolated candidate-image browser proof: **20 checks passed** on Mock only. StoryPanel, presenter/talk track, fill-then-Send, success/refusal/reset, step collapse/reopen at desktop and mobile, five evidence views, compact navigation and light/dark 1600/375px were exercised. No JavaScript failures, failed requests or off-origin calls; only the expected signed-out `/api/me` 401s.
+- Committed UI-pattern report: **11 pages**, zero enforced failures, with retained/shared-kit advisory drift. Agent standard **24–27 PASS**, **28.extra FAIL** solely on the retained VerifyMark/Admin `<span>`.
+- Open blockers/results are precise in `docs/FINAL-UI-CONVERSION.md`: shared `ConsoleViews` is absent; Motion root-workspace checks FAIL; CSS has three failing rule groups/seven finding lines in pinned kits; token decode has one vendored advisory; Story/legacy UI remains partly converted; independent review and owner acceptance are outstanding.
+- No live Real, tenant-backed verification, deployment or existing-app restart occurred. The Console's required auto-submit, same-run Details switch, API/Activity/token UI and other shared-kit behaviors are **not implemented or verified** by the blocked placeholder.
 
 ## Unhappy paths
 
-- Unknown or empty prompt: deterministic fallback or local validation; no model fallback.
-- Engine refusal/error/redaction: show the actual reason and safe details; dependent checks are
-  skipped and raw bearer material is never rendered.
-- Mode change or lost/expired sign-in: existing status/refusal remains authoritative; no silent
-  Mock substitution or outbound request from tests.
-- Narrow/docked/folded panes, long prompts and missing CSS/branding: controls remain reachable,
-  content wraps, and the standard local assets/loaded stylesheet are verified.
-- Popup denied or unavailable evidence/diagram layout: retain the accessible inline experience.
+- Empty or unknown prompt: local validation or the documented account fallback, never a model fallback.
+- Engine refusal/error/skip/redaction: actual reason and safe details; dependent checks skip; tokens/secrets stay masked.
+- No configured Real, failed sign-in or preflight: existing gates and their reasons remain authoritative; no silent Mock substitution.
+- Missing shared `ConsoleViews`: keep `/` explicitly blocked and do not invent the missing UI.
+- Missing or malformed engine payload: no success is claimed; incomplete outcomes are `HOLD` or `ERROR` as appropriate.
 
 ## Out of scope
 
-Tenant calls during verification, new model integration, new playground modes, redesigning
-existing secondary tabs, merging/releasing/proxy changes, enabling blocked provenance e2e, and
-unrelated lab, container, worktree or shared-checkout edits.
+Tenant calls, live Real verification, new models/playground modes, changing secondary pages, editing vendored kit or `ConsoleViews` here, merging, releasing, changing proxy routes, creating credentials, or restarting/deploying the existing lab.

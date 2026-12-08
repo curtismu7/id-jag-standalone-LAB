@@ -28,30 +28,12 @@
 }
 :root[data-theme="dark"] { --th-accent-text: var(--brand-text-dark, var(--danger-text)); }
 
-.shell-bar {
-  position: relative; /* the TopMenu sign-in slot centers against this bar */
-  display: flex; align-items: center; gap: 1.5rem; flex-wrap: wrap;
-  padding: 0.65rem 1.25rem;
-  background: var(--brand-header, var(--surface-2)); color: var(--brand-header-on, var(--text));
-  border-bottom: 3px solid transparent;
-  border-image: var(--ping-grad) 1;
-}
-.shell-brand  { display: inline-flex; align-items: center; gap: 0.6rem; color: inherit; text-decoration: none; font-weight: 700; letter-spacing: 0.02em; }
-.shell-brand img  { width: 1.9rem; height: 1.9rem; object-fit: contain; }
-.shell-nav { display: flex; flex-wrap: wrap; gap: 0.25rem; flex: 1; }
-.shell-nav a { padding: 0.3rem 0.75rem; border-radius: 999px; color: var(--brand-header-soft, var(--muted)); text-decoration: none; font-size: var(--font-size-xs); font-weight: 500; }
-.shell-nav a:hover { color: var(--brand-header-on, var(--text)); text-decoration: underline; }
-.shell-nav a[aria-current="page"] { color: var(--brand-on, var(--on-accent)); background: var(--ping-grad); font-weight: 600; }
-.shell-theme { color: var(--brand-header-on, var(--on-box)); font-size: var(--font-size-2xs); padding: 0.3rem 0.8rem; }
-.shell-user { display: inline-flex; align-items: center; gap: 0.5rem; margin: 0; font-size: var(--font-size-xs); }
-.shell-user > span:first-child { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.id-jag-brand-marks { display: inline-flex; align-items: center; gap: 0.4rem; }
+.id-jag-brand-marks img { width: 1.9rem; height: 1.9rem; object-fit: contain; }
+.id-jag-brand-a11y { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.id-jag-verify { display: inline-flex; align-items: center; }
+.shell-theme { color: var(--on-box); font-size: var(--font-size-2xs); padding: 0.3rem 0.8rem; }
 .shell-badge { padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--ping-grad); color: var(--brand-on, var(--on-accent)); font-size: var(--font-size-3xs); font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; }
-
-@media (max-width: 600px) {
-  .shell-bar { gap: 0.75rem; padding: 0.6rem 1rem; }
-  .shell-nav { order: 3; flex-basis: 100%; }
-}
-.shell-signin { border-color: var(--accent, currentColor); color: var(--accent, inherit); font-weight: 600; }
 
 /* The shared sheet styles .card as a grid; here it is a plain block, so a button inside keeps its own width. */
 section.card { display: block; }

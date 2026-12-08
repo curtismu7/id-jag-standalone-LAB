@@ -11,21 +11,26 @@ import "./top-menu/top-menu.css";
 import "./standalone-ui.css";
 import "./components/JsonPane.css";
 import "./components/VerifyMark.css";
+import "./agent-run/agent-run.css";
+import "./agent-run/ping-spinner.css";
+import "./evidence/evidence.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import AppShell from "./AppShell";
 import IdJagPlaygroundPage from "./pages/IdJagPlaygroundPage";
+import AgentEvidencePage from "./pages/AgentEvidencePage";
 import IdJagPlaygroundDiagramPage from "./pages/IdJagPlaygroundDiagramPage";
 import TrustedIdpsPage from "./pages/TrustedIdpsPage";
 import GuidesPage from "./pages/GuidesPage";
 import LearnPage from "./pages/LearnPage";
 import InspectPage from "./pages/InspectPage";
 import CimdTesterPage from "./pages/CimdTesterPage";
+import ConsoleBlockedPage from "./pages/ConsoleBlockedPage";
 import RegisterPage from "./pages/RegisterPage";
 import AccountRequestsPage from "./pages/AccountRequestsPage";
 
 // No router: the page is picked by path (the server answers every path with index.html).
-// /diagram/:mode is the per-mode diagram (opened in a new tab); anything unknown is the playground.
+// Console belongs at / once shared/ConsoleViews is published. /details remains available for the completed kit work.
 const path = window.location.pathname;
 const Page = path.startsWith("/diagram/") ? IdJagPlaygroundDiagramPage
   : path.startsWith("/trusted-idps") ? TrustedIdpsPage
@@ -35,7 +40,9 @@ const Page = path.startsWith("/diagram/") ? IdJagPlaygroundDiagramPage
           : path.startsWith("/cimd") ? CimdTesterPage
             : path.startsWith("/register") ? RegisterPage
             : path.startsWith("/account-requests") ? AccountRequestsPage
-              : IdJagPlaygroundPage;
+              : path.startsWith("/playground") ? IdJagPlaygroundPage
+                : path === "/details" ? AgentEvidencePage
+                  : ConsoleBlockedPage; // BLOCKED: kit, ConsoleViews not published on merged main.
 
 createRoot(document.getElementById("root")).render(
   <StrictMode>

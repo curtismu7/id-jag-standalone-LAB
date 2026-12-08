@@ -1,0 +1,11 @@
+.agent-evidence-page, .console-blocked-page { max-width: 2200px; margin: 0 auto; }
+.agent-evidence-page { padding: var(--s-4); }
+.console-blocked-page { padding: var(--s-6); }
+.agent-evidence-intro { display: flex; gap: var(--s-4); justify-content: space-between; align-items: flex-start; margin-bottom: var(--s-3); }
+.agent-evidence-intro h1 { font-size: 1.4rem; margin: 0 0 var(--s-2); }
+.agent-evidence-intro p { max-width: 74ch; margin: 0; }
+.agent-evidence-mode { flex: 0 0 auto; padding: var(--s-1) var(--s-2); border: 1px solid var(--border); border-radius: var(--radius-1); color: var(--status-info); font-size: var(--font-size-xs); font-weight: 700; }
+.agent-evidence-explain { margin-top: var(--s-4); }
+.agent-evidence-explain h2 { font-size: 1.1rem; }
+.agent-evidence-explain p:last-child { margin-bottom: 0; }
+@media (max-width: 600px) { .agent-evidence-page { padding: var(--s-3); } .agent-evidence-intro h1 { font-size: 1.25rem; } }

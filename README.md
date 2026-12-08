@@ -40,6 +40,12 @@ What works with no setup at all: every page; the playground in **Sample data (br
 
 For development, `npm run dev` starts the API on :4720 and Vite on :4723. The presenter script is [docs/talk-track.md](docs/talk-track.md) (press **Present** in the header).
 
+## Agent + Evidence and the Console blocker
+
+On `feat/agent-evidence`, `/details` is the Agent + Evidence view: a deterministic prompt adapter drives the same playground engine and renders its actual checks, redacted claims and resource call in Sequence, Movie reel, Topology, Tokens and Flow. A prompt in **All prompts** only fills the composer; **Send** runs it. The existing six playground modes, StoryPanel, presenter/talk-track controls and other pages remain, with the full playground at `/playground`.
+
+`/` is deliberately a **BLOCKED: kit, `ConsoleViews` not published** placeholder with links to Details and Playground. It is not a substitute Console. Once the shared component is available on AI-DEMO-Standalone main, it must supply the Console overview and retain the same run when **Show details** is selected.
+
 ## Settings file
 
 All standalone apps read one settings file, `~/Development/.env` (mode 600). Set `STANDALONE_ENV=/path/to/file` to use another. The repo-root `.env` (copy `.env.example`; git-ignored) is also read, and real environment variables win. **None are needed for Mock mode.** Admin and worker credentials never go in the shared file; they belong in `~/.config/demo-kit/provisioning.json`, which only owner-run provisioning scripts read.
@@ -139,7 +145,7 @@ The gateway-redeem run (Mock) shows the panel under its result: one run in time 
 npm test
 ```
 
-On Node 26 a good run is 1579 tests: web 532, server 810, resource-as 74, mcp-sample 24 and scripts 139. `check-css.sh` (in the AI-DEMO-Standalone repo) and `npm run check:forbidden` should also pass. Under heavy machine load a timing-based test can time out; rerun that file alone to confirm.
+On Node 26, the verified Agent + Evidence run is 3142 tests: web 1889, hop-detail 31, server 958, resource-as 76, mcp-sample 24 and scripts 164. Run `npm run check:forbidden` and `bash scripts/check-ui-standard.sh`; on the conversion branch these pass. The canonical `check-css.sh`, Motion, agent-standard and UI-pattern findings—plus the missing shared `ConsoleViews` blocker—are recorded exactly in `docs/FINAL-UI-CONVERSION.md`; they are not all green. No test needs or may call a live tenant. Under heavy machine load a timing-based test can time out; rerun that file alone to confirm.
 
 ## PingFederate instances this kit has been verified against (2026-11-04)
 
@@ -200,6 +206,12 @@ Client secrets and the acme-user password live in `~/.config/demo-kit/provisioni
 - **A step says `409 not_configured`.** That mode needs the settings it names. The pre-flight check on the step says which, and `npm run doctor -- --mode=pf-as` lists them.
 - **The page loads but is empty.** Run `npm run build` first: `npm start` serves `web/dist`.
 - **The port is taken.** See [Ports, and what to do if the port is taken](#ports-and-what-to-do-if-the-port-is-taken).
+
+## Third-party notices
+
+The vendored evidence kit uses [elkjs](https://github.com/kieler/elkjs) `0.12.2` for graph layout.
+elkjs is licensed under **EPL-2.0 OR GPL-3.0-or-later**; its package and license text are included in
+`node_modules/elkjs` after `npm ci`. Other runtime dependency licenses are recorded in `package-lock.json`.
 
 ## Ownership
 

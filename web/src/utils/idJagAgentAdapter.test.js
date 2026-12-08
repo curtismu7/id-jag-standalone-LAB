@@ -1,0 +1,154 @@
+import { describe, expect, test, vi } from "vitest";
+import { AGENT_PROMPTS, matchAgentPrompt, runIdJagAgent, prepareLiveRun } from "./idJagAgentAdapter";
+import { mockApi } from "./idJagPlaygroundMock";
+import catalog from "../hop-detail/hop-catalog.json";
+import { validateHop } from "../hop-detail/hopDetail.mjs";
+
+describe("ID-JAG agent prompts", () => {
+  test("offers the actual run and the four supported refusals in one catalogue", () => {
+    expect(AGENT_PROMPTS).toHaveLength(5);
+    expect(matchAgentPrompt("  get my ACCOUNT data through id-jag ").id).toBe("account");
+    expect(matchAgentPrompt("replay a redeemed assertion").id).toBe("replay");
+    expect(matchAgentPrompt("try client mismatch").id).toBe("client-mismatch");
+  });
+
+  test("unlisted words use the normal playground flow, without a model", () => {
+    expect(matchAgentPrompt("Please help me with my profile").id).toBe("account");
+  });
+
+  test("a real Mock run is valid evidence and only reports calls the engine made", async () => {
+    const run = await runIdJagAgent(AGENT_PROMPTS[0].text, { client: mockApi });
+    expect(run.outcome).toBe("PERMIT");
+    expect(run.hops.map((h) => h.kind)).toEqual(["token-exchange", "gateway-check", "api-call", "tools-list", "tool-dispatched", "agent-reply"]);
+    expect(run.hops.at(-1).response.body.text).toBe("Sample result from get_record");
+    for (const hop of run.hops) expect(validateHop(hop, catalog, { tokens: "raw" })).toEqual([]);
+    expect(run.hops[1].stages.every((s) => s.result === "pass")).toBe(true);
+    expect(run.hops.some((h) => h.verdict === "skip")).toBe(false);
+    expect(run.hops[2].claimDiff.after.typ).toBeUndefined();
+    expect(run.hops[2].claimDiff.after.aud).toBe("https://mcp.example.com/mcp");
+    // jti is an identifier, not credential material; bearer tokens and session inputs are the values redaction must hide.
+    expect(run.hops[0].request.body.subject_token).toBe("[redacted]");
+    expect(run.hops[0].response.access_token).toBe("[redacted]");
+    expect(run.hops[2].request.body.assertion).toBe("[redacted]");
+    expect(run.hops[2].response.access_token).toBe("[redacted]");
+    expect(run.hops[3].request.headers.Authorization).toBe("Bearer [redacted-jwt]");
+  });
+
+  for (const [id, error] of [["replay", "invalid_grant"], ["bad-signature", "invalid_grant"], ["client-mismatch", "invalid_client"], ["scope-not-granted", "invalid_scope"]]) {
+    test(`${id} maps the real refusal and skips every unreached check`, async () => {
+      const run = await runIdJagAgent(AGENT_PROMPTS.find((p) => p.id === id).text, { client: mockApi });
+      expect(run.outcome).toBe("DENY");
+      const refusal = run.hops.find((h) => h.kind === "gateway-check");
+      expect(refusal.response.body.error).toBe(error);
+      expect(refusal.decision.outcome).toBe("DENY");
+      expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(5);
+      expect(run.hops.filter((h) => h.verdict === "skip").every((h) => h.fact === "not in this path")).toBe(true);
+    });
+  }
+
+  test("a skipped negative test holds and never falls through to an unrelated redemption", async () => {
+    const client = { post: vi.fn().mockResolvedValue({ data: { skipped: true, pass: null, note: "Replay would use up your ID-JAG." } }) };
+    const run = await runIdJagAgent("Replay a redeemed assertion", { client });
+    expect(run.outcome).toBe("HOLD");
+    expect(client.post).toHaveBeenCalledTimes(1);
+    expect(run.hops[0].stages).toEqual([expect.objectContaining({ result: "skip" })]);
+    expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(6);
+  });
+
+  test("an unexpected negative-test result is a failure, not an authorization refusal", async () => {
+    const client = { post: vi.fn().mockResolvedValue({ data: { pass: false, note: "setup redeem failed" } }) };
+    const run = await runIdJagAgent("Replay a redeemed assertion", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops[0].verdict).toBe("error");
+    expect(client.post).toHaveBeenCalledTimes(1);
+  });
+
+  test("a failed MCP tool is not called an authorization refusal", async () => {
+    const client = { post: vi.fn(async (url, body) => ({ data: url.endsWith("/call") && body.tool ? { result: { isError: true, content: [{ text: "tool unavailable" }] } } : url.endsWith("/redeem") ? { status: 200, token: { claims: { aud: "resource" } } } : {} })) };
+    const run = await runIdJagAgent("Get my account data", { client, live: true, prepare: () => ({ ok: true, signedIn: true, checks: [] }) });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("error");
+    expect(run.hops.at(-1).verdict).toBe("skip");
+  });
+
+  test("a 5xx redemption response is an error, not an authorization refusal", async () => {
+    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? {} : url.endsWith("/inspect") ? { checks: [] } : { status: 502, response: { error: "Bad gateway" } } })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "api-call").verdict).toBe("error");
+  });
+
+  test("an engine exception is not rendered as an authorization success", async () => {
+    const client = { post: vi.fn().mockRejectedValue(Object.assign(new Error("offline"), { response: { data: { error: "resource_unreachable" } } })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.verdict === "error").response.body.error).toBe("resource_unreachable");
+    expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(4);
+  });
+});
+
+describe("Live uses the existing playground gate", () => {
+  test("selects pf-as and runs its existing preflight before an exchange", async () => {
+    const calls = [];
+    const api = {
+      get: vi.fn(async (url) => { calls.push(["GET", url]); return { data: { mode: "byo", signedIn: true, modes: [{ id: "pf-as", available: true }] } }; }),
+      post: vi.fn(async (url, body) => { calls.push(["POST", url, body]); return { data: { mode: "pf-as", signedIn: true } }; }),
+    };
+    const result = await prepareLiveRun(api);
+    expect(result.signedIn).toBe(true);
+    expect(calls).toEqual([["GET", "/api/id-jag-playground/config"], ["POST", "/api/id-jag-playground/mode", { mode: "pf-as" }], ["GET", expect.stringMatching(/preflight\?step=issue&mode=pf-as/)]]);
+  });
+
+  test("failing preflight blocks the exchange and preserves its checks", async () => {
+    const api = {
+      get: vi.fn(async (url) => ({ data: url.includes("preflight") ? { checks: [{ id: "signin", label: "Issuer sign-in", status: "fail", detail: "Sign in first" }] } : { mode: "pf-as", signedIn: false } })),
+      post: vi.fn(),
+    };
+    const prepared = await prepareLiveRun(api);
+    const run = await runIdJagAgent("Get my account data", { client: api, live: true, prepare: () => prepared });
+    expect(api.post).not.toHaveBeenCalledWith("/api/id-jag-playground/issue", expect.anything());
+    expect(run.outcome).toBe("DENY");
+    expect(run.hops[0].stages[0]).toMatchObject({ result: "fail", note: "Sign in first" });
+    expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(5);
+  });
+
+  test("preflight transport failure is an error, makes no token request, and skips dependent hops", async () => {
+    const api = { post: vi.fn() };
+    const offline = Object.assign(new Error("stub upstream offline"), { response: { status: 503, data: { error: "upstream_unreachable" } } });
+    const run = await runIdJagAgent("Get my account data", { client: api, live: true, prepare: () => Promise.reject(offline) });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops[0]).toMatchObject({ kind: "gateway-check", verdict: "error" });
+    expect(run.hops[0].decision).toBeUndefined();
+    expect(api.post).not.toHaveBeenCalled();
+    expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(5);
+  });
+
+  test("an OAuth HTTP refusal remains a refusal, not a transport error", async () => {
+    const api = { post: vi.fn().mockRejectedValue(Object.assign(new Error("HTTP 403"), { response: { status: 403, data: { error: "invalid_scope", error_description: "Scope refused by stub AS" } } })) };
+    const run = await runIdJagAgent("Get my account data", { client: api, live: true, prepare: () => ({ ok: true, signedIn: true, checks: [] }) });
+    expect(run.outcome).toBe("DENY");
+    expect(run.hops[1].verdict).toBe("deny");
+    expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(4);
+  });
+
+  test("a fully stubbed Real run keeps redacted claims and proves the Real branch is required", async () => {
+    const makeClient = () => ({ post: vi.fn(async (url) => {
+      const data = url.endsWith("/issue") ? { token: { claims: {} } }
+        : url.endsWith("/inspect") ? { claims: { sub: "alice", scope: "mcp:read" }, checks: [{ id: "signature", status: "pass" }] }
+          : url.endsWith("/redeem") ? { status: 200, token: { claims: { aud: "resource" } } }
+            : { result: { isError: false, content: [{ text: "Stubbed resource answer" }] } };
+      return { data };
+    }) });
+    const prepared = { ok: true, signedIn: true, checks: [{ id: "signin", status: "pass" }] };
+    const real = await runIdJagAgent("Get my account data", { client: makeClient(), live: true, prepare: () => prepared });
+    expect(real.outcome).toBe("PERMIT");
+    expect(real.hops.every((h) => h.mock === false)).toBe(true);
+    expect(real.hops.map((h) => h.kind)).toEqual(["sign-in", "token-exchange", "gateway-check", "api-call", "tools-list", "tool-dispatched", "agent-reply"]);
+    for (const hop of real.hops) expect(validateHop(hop, catalog)).toEqual([]);
+
+    // Mutation guard: remove the Real branch and this exact stub must not produce a signed-in Real run.
+    const withoutRealBranch = await runIdJagAgent("Get my account data", { client: makeClient(), live: false, prepare: () => prepared });
+    expect(withoutRealBranch.hops.some((h) => h.kind === "sign-in")).toBe(false);
+    expect(withoutRealBranch.hops.some((h) => h.mock === false)).toBe(false);
+  });
+});

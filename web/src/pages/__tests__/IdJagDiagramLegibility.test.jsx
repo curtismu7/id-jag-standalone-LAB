@@ -206,11 +206,14 @@ describe("diagram text stays readable at every zoom the page allows", () => {
       const text = appStylesheets(web).css;
       expect(tooSmall(scanCardCss(text, card, KINDS), READABLE_MIN_ZOOM).map((f) => f.selector).sort()).toEqual([".ijx .cs", ".ijx .ct"]);
     });
-    it("the app's own stylesheets: all eighteen under src (with the vendored floating-dialog.css, top-menu.css, JsonPane.css, gateway-trace.css, run-observability.css and VerifyMark.css), none from node_modules", () => {
-      expect(cssFiles.filter((f) => f.endsWith(".css")).length).toBe(18);
+    it("the app's own stylesheets include the evidence and diagram kits, none from node_modules", () => {
+      expect(cssFiles.filter((f) => f.endsWith(".css")).length).toBe(27);
       expect(cssFiles).toContain("src/run-observability/run-observability.css");
       expect(cssFiles).toContain("src/components/VerifyMark.css");
       expect(cssFiles).toContain("src/floating-dialog/floating-dialog.css");
+      expect(cssFiles).toContain("src/agent-run/agent-run.css");
+      expect(cssFiles).toContain("src/evidence/evidence.css");
+      expect(cssFiles).toContain("src/diagram-kit/diagram-kit.css");
       expect(cssFiles).toContain("src/components/JsonPane.css");
       expect(cssFiles).toContain("src/gateway-trace/gateway-trace.css");
       expect(cssFiles.every((f) => !f.includes("node_modules"))).toBe(true);

@@ -68,6 +68,16 @@ test('a ping-devops-<name> cluster namespace fails, and is not covered by the ho
   assert.equal(repo({ 'docs/runbook.md': 'use <acme-ns> from your own notes\n' }).run(), 0);
 });
 
+test('a tracked file deleted from the working tree is not read', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'idjag-gate-deleted-'));
+  fs.mkdirSync(path.join(root, 'scripts'));
+  fs.writeFileSync(path.join(root, 'scripts', 'forbidden-allowlist.json'), JSON.stringify(ALLOW));
+  fs.writeFileSync(path.join(root, 'present.js'), 'hello\n');
+  const errors = [];
+  assert.equal(main({ env: {}, root, trackedFiles: ['present.js', 'deleted.js'], out: () => {}, err: (s) => errors.push(s) }), 0);
+  assert.deepEqual(errors, []);
+});
+
 test('binary files are skipped', () => {
   const t = repo({ 'x.bin': 'abc\0 acme-pf.ping-devops.com' });
   assert.equal(t.run(), 0);
