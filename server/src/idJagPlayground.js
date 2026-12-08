@@ -58,6 +58,32 @@ const claimScopes = (c) => (Array.isArray(c?.scope) ? c.scope.map(String) : Stri
 const MODES = ['pf-as', 'pf-pf', 'byo', 'gateway-redeem', 'aws-agentcore'];
 const DEFAULT_MODE = 'byo'; // the only mode that needs no settings to start (inspect works)
 
+// Issue allocates an opaque generation and makes it current. A continuation may use a token only with the same
+// generation; Start over clears that current pointer, so a late old operation cannot mutate or learn a new run.
+// Legacy step-by-step Playground requests omit runId and retain their API shape.
+const AGENT_RUN_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+function beginAgentRun(req, runId) {
+  const epoch = crypto.randomUUID();
+  req.session.idJagAgentRun = { runId, epoch };
+  return epoch;
+}
+function currentAgentRun(req, runId, epoch, pg) {
+  return req.session?.idJagAgentRun?.runId === runId && req.session?.idJagAgentRun?.epoch === epoch
+    && (pg === undefined || req.session?.idJagPlayground === pg);
+}
+function agentRunGuard(req, pg) {
+  const supplied = Object.hasOwn(req.body || {}, 'runId');
+  const snapshot = pg || req.session?.idJagAgentRun;
+  const runId = supplied ? req.body?.runId : snapshot?.runId;
+  const epoch = snapshot?.epoch;
+  const stale = supplied ? (!AGENT_RUN_ID.test(runId) || !currentAgentRun(req, runId, epoch))
+    : pg ? !currentAgentRun(req, runId, epoch) : false;
+  return { epoch, stale, current: () => currentAgentRun(req, runId, epoch, pg) };
+}
+function staleAgentRun(res) {
+  return res.status(409).json({ error: 'stale_agent_run', message: 'This run was started over or superseded. Its result and tokens cannot be used.' });
+}
+
 const need = (pairs) => pairs.filter(([, v]) => !v).map(([k]) => k); // [name, value] pairs -> the unset names
 const pfEndpoints = (url) => ({
   issuer: url,
@@ -743,9 +769,15 @@ const samlAssertionFor = (req) => buildAssertion({ subject: req.session?.user?.e
 /** Mint the ID-JAG (refresh token, or the SAML assertion when `assertionXml` is given), keep it in the session, answer with the redacted view. */
 async function issueIdJag(req, res, assertionXml) {
   try {
+    const runId = req.body?.runId;
+    if (runId !== undefined && !AGENT_RUN_ID.test(runId)) return res.status(400).json({ error: 'invalid_agent_run' });
+    const epoch = beginAgentRun(req, runId || null);
+    const guard = agentRunGuard(req);
     const { idJag, request } = await mintIdJag(req, assertionXml ? undefined : req.body?.scope, assertionXml); // the SAML client is not scope-restricted: its scope is fixed, never the caller's
-    req.session.idJagPlayground = { idJag, issuedAt: Date.now(), redeemed: false, ...(assertionXml && { saml: true }) };
+    if (!guard.current()) return staleAgentRun(res);
+    req.session.idJagPlayground = { idJag, issuedAt: Date.now(), redeemed: false, ...(assertionXml && { saml: true }), runId: runId || null, epoch };
     res.json({
+      ...(runId && { runId }),
       ...(assertionXml && { assertion: describeAssertion(assertionXml) }),
       request, response: { issued_token_type: ID_JAG_TOKEN_TYPE, token_type: 'N_A', access_token: shownToken(idJag, '[the ID-JAG, kept server-side]') }, token: decoded(idJag),
     });
@@ -828,12 +860,17 @@ router.post('/revoke', requireReal, async (req, res) => {
 });
 
 router.post('/inspect', requireReal, async (req, res) => {
-  const idJag = req.session?.idJagPlayground?.idJag;
+  const pg = req.session?.idJagPlayground;
+  const guard = agentRunGuard(req, pg);
+  if (guard.stale) return staleAgentRun(res);
+  const idJag = pg?.idJag;
   if (!idJag) return res.status(409).json({ error: 'no_id_jag', message: 'Issue an ID-JAG first.' });
   const s = settingsFor(req);
   // byo: the ID-JAG carries the client_id the IdP knows us by, not the redeeming client.
-  const entry = modeOf(req) === 'byo' ? trustedIdps.findById(req.session.idJagPlayground.byo?.idpId) : null;
-  res.json(await inspect(idJag, entry ? { ...s, resourceAs: { ...s.resourceAs, clientId: entry.idJagClientId } } : s));
+  const entry = modeOf(req) === 'byo' ? trustedIdps.findById(pg.byo?.idpId) : null;
+  const result = await inspect(idJag, entry ? { ...s, resourceAs: { ...s.resourceAs, clientId: entry.idJagClientId } } : s);
+  if (!guard.current()) return staleAgentRun(res);
+  res.json(result);
 });
 
 const JWT_SHAPE = /^[\w-]+\.[\w-]+\.[\w-]*$/;
@@ -981,6 +1018,8 @@ router.post('/xaa/id-jag', async (req, res) => {
 
 router.post('/redeem', requireReal, async (req, res) => {
   const pg = req.session?.idJagPlayground;
+  const guard = agentRunGuard(req, pg);
+  if (guard.stale) return staleAgentRun(res);
   if (!pg?.idJag) return res.status(409).json({ error: 'no_id_jag', message: 'Issue an ID-JAG first.' });
   const ctx = redeemContext(req);
   if (ctx.missing.length) return notConfigured(res, ctx.missing);
@@ -993,6 +1032,7 @@ router.post('/redeem', requireReal, async (req, res) => {
   }
   try {
     const r = await redeem(pg.idJag, { scope: req.body?.scope, ...ctx });
+    if (!guard.current()) return staleAgentRun(res);
     if (r.status === 200 && r.data.access_token) {
       req.session.idJagPlayground = { ...pg, redeemed: true, accessToken: r.data.access_token };
     }
@@ -1014,7 +1054,10 @@ async function mcpRpc(token, rpc) {
 
 /** Step 4: tools/list (no tool) or tools/call at mcp-sample with the redeemed access token. */
 router.post('/call', requireReal, async (req, res) => {
-  const token = req.session?.idJagPlayground?.accessToken;
+  const pg = req.session?.idJagPlayground;
+  const guard = agentRunGuard(req, pg);
+  if (guard.stale) return staleAgentRun(res);
+  const token = pg?.accessToken;
   if (!token) return res.status(409).json({ error: 'no_access_token', message: 'Redeem the ID-JAG first (step 3).' });
   if (!config().mcpUrl) return notConfigured(res, ['MCP_URL']);
   const tool = typeof req.body?.tool === 'string' ? req.body.tool : '';
@@ -1023,6 +1066,7 @@ router.post('/call', requireReal, async (req, res) => {
   const request = { endpoint: `POST ${config().mcpUrl}`, authorization: `Bearer ${shownToken(token, '[access token]')}`, body: { jsonrpc: '2.0', id: 1, ...rpc } }; // exactly what mcpRpc sends
   try {
     const r = await mcpRpc(token, rpc);
+    if (!guard.current()) return staleAgentRun(res);
     const rpcError = r.data?.error && typeof r.data.error === 'object' ? r.data.error : null;
     if (r.status !== 200 || rpcError) {
       // The MCP server's own answer: HTTP status, OAuth error (401/403) or JSON-RPC error.
@@ -1137,13 +1181,19 @@ setRegistrySource(() => withPfAsIssuer(trustedIdps.resourceAsRegistry()));
 
 // Start over from step 2: forget the ID-JAG and the access token (each ID-JAG is single-use, so a redeemed one is dead).
 // Unlike /reset this keeps the sign-in at the issuer, so the next Request ID-JAG works straight away.
+function restartPlayground(req) {
+  if (!req.session) return;
+  delete req.session.idJagAgentRun;
+  delete req.session.idJagPlayground;
+}
 router.post('/restart', (req, res) => {
-  if (req.session) delete req.session.idJagPlayground;
+  restartPlayground(req);
   res.json({ ok: true });
 });
 
 router.post('/reset', (req, res) => {
-  if (req.session) { delete req.session.idJagPlayground; delete req.session.idJagIssuer; delete req.session.idJagXaa; }
+  restartPlayground(req);
+  if (req.session) { delete req.session.idJagIssuer; delete req.session.idJagXaa; }
   resetGatewayRedeem(currentWorkspace());
   res.json({ ok: true });
 });

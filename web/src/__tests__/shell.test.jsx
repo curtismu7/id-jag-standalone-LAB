@@ -78,6 +78,19 @@ describe("app shell", () => {
     expect(out.closest("[data-admin-only]")).toBeNull();
   });
 
+  it("bridges the shared mobile Reset to the same agent reset event and restart API as desktop", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 200 : 401, url === "/api/id-jag-playground/restart" ? '{"ok":true}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    const reset = vi.fn();
+    window.addEventListener("lab:top-menu-reset", reset, { once: true });
+    render(<AppShell><p>child</p></AppShell>);
+    fireEvent.click(screen.getByTestId("menu-button"));
+    fireEvent.click(screen.getByTestId("sheet-reset"));
+    expect(reset).toHaveBeenCalledOnce();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/id-jag-playground/restart", expect.objectContaining({ method: "POST", body: "{}" })));
+    window.removeEventListener("lab:top-menu-reset", reset);
+  });
+
   it("resets the details run through the existing restart API", async () => {
     const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 200 : 401, url === "/api/id-jag-playground/restart" ? '{"ok":true}' : "{}")(url, options));
     vi.stubGlobal("fetch", fetchMock);

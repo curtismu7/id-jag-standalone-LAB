@@ -69,7 +69,13 @@ function Shell({ children }) {
   const extra = <><span className="id-jag-verify"><VerifyMark id="id-jag-standalone" /></span>{me?.isAdmin && <span className="shell-badge" data-admin-only="">Admin</span>}</>;
 
   return (
-    <div className="shell" ref={shell}>
+    <div className="shell" ref={shell} onClickCapture={(event) => {
+      // The pinned TopMenu's desktop Reset dispatches this event, but its sheet Reset does not yet.
+      // Bridge the existing button here, without forking the vendored component; its own onReset still posts /restart.
+      if (event.target.closest?.('[data-testid="sheet-reset"]')) {
+        try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless test DOM may not dispatch */ }
+      }
+    }}>
       <ShellBar
         brand={{ mark: brandMark, name: customer.name || "ID-JAG Kit", href: "/" }}
         nav={{ items, current: here }}

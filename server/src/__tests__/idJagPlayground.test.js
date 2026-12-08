@@ -31,6 +31,8 @@ function appWith(session) {
   return app;
 }
 const post = (app, p, body) => request(app).post(p).set('Origin', ORIGIN).send(body || {});
+// Supertest is lazily thenable: subscribe now to start an old request before Reset or another run.
+const startPost = (app, p, body) => post(app, p, body).then((response) => response);
 const sentForm = (i) => new URLSearchParams(fetchMock.mock.calls[i][1].body);
 
 // pf-as fully configured (resource AS settings are Phase 2's, set here by hand).
@@ -251,6 +253,135 @@ describe('flow keeps every raw token server-side (pf-as, configured)', () => {
     expect(res.body.error).toBe('scope_not_in_id_jag');
     expect(res.body.message).toContain('admin:all');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent run isolation', () => {
+  beforeEach(() => setEnv({ ...PF_AS_ENV, MCP_URL: 'https://mcp.test/mcp' }));
+  const signedIn = () => ({ idJagPlaygroundMode: 'pf-as', idJagIssuer: { mode: 'pf-as', refreshToken: 'rt-secret' } });
+  const deferred = () => {
+    let start, resolve;
+    const started = new Promise((ok) => { start = ok; });
+    const response = new Promise((ok) => { resolve = ok; });
+    return { started, resolve, onStart: () => { start(); return response; } };
+  };
+  const issue = async (app, runId) => {
+    const result = await post(app, '/pg/issue', { runId });
+    expect(result.body.message).toBeUndefined();
+    expect(result).toMatchObject({ status: 200, body: { runId } });
+  };
+
+  it('rejects a stale inspection after Start over and keeps a new run assertion out of the old run', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const inspectedIdJag = goodIdJag({}, { x5t: 'stub' });
+    fetchMock.mockResolvedValue(reply(200, { access_token: inspectedIdJag }));
+    session.idJagIssuer = { mode: 'pf-as', refreshToken: 'rt-secret' };
+    const first = await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    expect(first).toMatchObject({ status: 200, body: { runId: '00000000-0000-4000-8000-00000000000a' } });
+    const held = deferred();
+    fetchMock.mockImplementation((url) => url === `${PF}/pf/JWKS` ? held.onStart() : Promise.resolve(reply(200, { access_token: goodIdJag() })));
+    const oldInspect = startPost(app, '/pg/inspect', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    const second = await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect(second).toMatchObject({ status: 200, body: { runId: '00000000-0000-4000-8000-00000000000b' } });
+    held.resolve(reply(200, { keys: [] }));
+    expect((await oldInspect).status).toBe(409);
+    expect((await post(app, '/pg/inspect', { runId: '00000000-0000-4000-8000-00000000000a' })).body.error).toBe('stale_agent_run');
+  });
+
+  it('does not let a delayed issue reintroduce an ID-JAG after Start over', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldIssue = startPost(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'fresh' }) }));
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    const newAssertion = session.idJagPlayground.idJag;
+    held.resolve(reply(200, { access_token: goodIdJag({ jti: 'discarded-old' }) }));
+    expect((await oldIssue).status).toBe(409);
+    expect(session.idJagPlayground.idJag).toBe(newAssertion);
+  });
+
+  it('does not let a delayed redemption overwrite the new run access token', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const a = goodIdJag({ jti: 'run-a' });
+    const b = goodIdJag({ jti: 'run-b' });
+    const freshToken = jwt({ alg: 'RS256' }, { sub: 'new-run', aud: 'mcp' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: a }));
+    await issue(app, '00000000-0000-4000-8000-00000000000a');
+    const held = deferred();
+    fetchMock.mockImplementation((_url, options) => {
+      const body = new URLSearchParams(options.body);
+      if (body.get('subject_token_type') === 'urn:ietf:params:oauth:token-type:refresh_token') return Promise.resolve(reply(200, { access_token: b }));
+      const assertion = body.get('assertion');
+      if (assertion === b) return Promise.resolve(reply(200, { access_token: freshToken }));
+      if (assertion === a) return held.onStart();
+      throw new Error(`unexpected upstream request: ${options.body}`);
+    });
+    const oldRedeem = startPost(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    const freshRedeem = await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect(freshRedeem.status).toBe(200);
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldRedeem).status).toBe(409);
+    expect(session.idJagPlayground.accessToken).toBe(freshToken);
+    expect(JSON.stringify(session)).not.toContain(accessToken);
+  });
+
+  it('refuses a stale MCP call using the new run token both before and after the upstream call', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    fetchMock.mockResolvedValue(reply(200, { access_token: goodIdJag() }));
+    await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000b' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect((await post(app, '/pg/call', { runId: '00000000-0000-4000-8000-00000000000a' })).status).toBe(409);
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldCall = startPost(app, '/pg/call', { runId: '00000000-0000-4000-8000-00000000000b' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000b' });
+    held.resolve(reply(200, { result: { content: [{ type: 'text', text: 'discarded old answer' }] } }));
+    expect((await oldCall).status).toBe(409);
+    expect(session.idJagPlayground).toBeUndefined();
+  });
+
+  it('does not let a delayed legacy redemption overwrite the active Agent run', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const freshToken = jwt({ alg: 'RS256' }, { sub: 'fresh-agent', aud: 'mcp' });
+    const held = deferred();
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockImplementationOnce(held.onStart);
+    await post(app, '/pg/issue');
+    const oldRedeem = startPost(app, '/pg/redeem');
+    await held.started;
+    await post(app, '/pg/restart');
+    fetchMock.mockResolvedValue(reply(200, { access_token: freshToken }));
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldRedeem).status).toBe(409);
+    expect(session.idJagPlayground.accessToken).toBe(freshToken);
+  });
+
+  it('keeps legacy step-by-step Playground requests compatible', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    expect((await post(app, '/pg/issue')).status).toBe(200);
+    expect((await post(app, '/pg/redeem')).status).toBe(200);
+    expect(session.idJagPlayground.accessToken).toBe(accessToken);
   });
 });
 

@@ -64,7 +64,11 @@ describe("ID-JAG agent prompts", () => {
   });
 
   test("a failed MCP tool is not called an authorization refusal", async () => {
-    const client = { post: vi.fn(async (url, body) => ({ data: url.endsWith("/call") && body.tool ? { result: { isError: true, content: [{ text: "tool unavailable" }] } } : url.endsWith("/redeem") ? { status: 200, token: { claims: { aud: "resource" } } } : {} })) };
+    const client = { post: vi.fn(async (url, body) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } }
+      : url.endsWith("/inspect") ? { checks: [] }
+        : url.endsWith("/redeem") ? { status: 200, token: { claims: {} } }
+          : body.tool ? { result: { isError: true, content: [{ type: "text", text: "tool unavailable" }] } }
+            : { tools: [{ name: "get_record" }], deniedTools: [] } })) };
     const run = await runIdJagAgent("Get my account data", { client, live: true, prepare: () => ({ ok: true, signedIn: true, checks: [] }) });
     expect(run.outcome).toBe("ERROR");
     expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("error");
@@ -72,10 +76,73 @@ describe("ID-JAG agent prompts", () => {
   });
 
   test("a 5xx redemption response is an error, not an authorization refusal", async () => {
-    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? {} : url.endsWith("/inspect") ? { checks: [] } : { status: 502, response: { error: "Bad gateway" } } })) };
+    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : url.endsWith("/inspect") ? { checks: [] } : { status: 502, response: { error: "Bad gateway" } } })) };
     const run = await runIdJagAgent("Get my account data", { client });
     expect(run.outcome).toBe("ERROR");
     expect(run.hops.find((h) => h.kind === "api-call").verdict).toBe("error");
+  });
+
+  for (const [name, mutate, kind] of [
+    ["tools/list without tools", (url, data) => url.endsWith("/call") && !data.tool ? { request: { endpoint: "POST https://mcp.example.com/mcp" } } : null, "tools-list"],
+    ["tools/call without a result", (url, data) => url.endsWith("/call") && data.tool ? { request: { endpoint: "POST https://mcp.example.com/mcp" } } : null, "tool-dispatched"],
+    ["tools/call without agent text", (url, data) => url.endsWith("/call") && data.tool ? { result: { isError: false, content: [{ type: "image", data: "not-agent-text" }] } } : null, "tool-dispatched"],
+  ]) {
+    test(`a malformed successful response (${name}) is ERROR, never PERMIT`, async () => {
+      const client = { post: vi.fn(async (url, body) => {
+        const replacement = mutate(url, body);
+        if (replacement) return { data: replacement };
+        return { data: url.endsWith("/issue") ? { token: { claims: {} } }
+          : url.endsWith("/inspect") ? { claims: { sub: "alice" }, checks: [] }
+            : url.endsWith("/redeem") ? { status: 200, token: { claims: { aud: "resource" } } }
+              : { tools: [{ name: "get_record" }], deniedTools: [] } };
+      }) };
+      const run = await runIdJagAgent("Get my account data", { client });
+      expect(run.outcome).toBe("ERROR");
+      expect(run.hops.find((h) => h.kind === kind).verdict).toBe("error");
+      expect(run.hops.find((h) => h.kind === "agent-reply").verdict).toBe("skip");
+      expect(run.reply).not.toContain("flow and resource call completed");
+      if (kind === "tools-list") expect(client.post).toHaveBeenCalledTimes(4);
+    });
+  }
+
+  test("an HTTP 200 tool error is ERROR without sending a successful agent reply", async () => {
+    const client = { post: vi.fn(async (url, body) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } }
+      : url.endsWith("/inspect") ? { checks: [] }
+        : url.endsWith("/redeem") ? { status: 200, token: { claims: {} } }
+          : !body.tool ? { tools: [{ name: "get_record" }], deniedTools: [] }
+            : { result: { isError: true, content: [] } } })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("error");
+    expect(run.hops.find((h) => h.kind === "agent-reply").verdict).toBe("skip");
+  });
+
+  test("an inspection transport failure identifies inspection, never a tool dispatch", async () => {
+    const error = Object.assign(new Error("stub inspection unavailable"), { response: { status: 503, data: { error: "inspection_unavailable" } } });
+    const client = { post: vi.fn(async (url) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      throw error;
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.verdict === "error")).toMatchObject({ kind: "gateway-check", to: "mcp-as" });
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("skip");
+    expect(client.post).toHaveBeenCalledTimes(2);
+  });
+
+  test("a wrapped MCP HTTP 503 is an ERROR, not an OAuth authorization refusal", async () => {
+    const error = Object.assign(new Error("HTTP 422"), { response: { status: 422, data: { error: "mcp_http_503", message: "The MCP server answered HTTP 503.", mcpStatus: 503 } } });
+    const client = { post: vi.fn(async (url, body) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      if (url.endsWith("/inspect")) return { data: { checks: [] } };
+      if (url.endsWith("/redeem")) return { data: { status: 200, token: { claims: {} } } };
+      if (url.endsWith("/call") && !body.tool) return { data: { tools: [{ name: "get_record" }], deniedTools: [] } };
+      throw error;
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched")).toMatchObject({ verdict: "error" });
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").decision).toBeUndefined();
   });
 
   test("an engine exception is not rendered as an authorization success", async () => {
@@ -132,11 +199,12 @@ describe("Live uses the existing playground gate", () => {
   });
 
   test("a fully stubbed Real run keeps redacted claims and proves the Real branch is required", async () => {
-    const makeClient = () => ({ post: vi.fn(async (url) => {
+    const makeClient = () => ({ post: vi.fn(async (url, body) => {
       const data = url.endsWith("/issue") ? { token: { claims: {} } }
         : url.endsWith("/inspect") ? { claims: { sub: "alice", scope: "mcp:read" }, checks: [{ id: "signature", status: "pass" }] }
           : url.endsWith("/redeem") ? { status: 200, token: { claims: { aud: "resource" } } }
-            : { result: { isError: false, content: [{ text: "Stubbed resource answer" }] } };
+            : url.endsWith("/call") && !body.tool ? { tools: [{ name: "get_record" }], deniedTools: [] }
+              : { result: { isError: false, content: [{ type: "text", text: "Stubbed resource answer" }] } };
       return { data };
     }) });
     const prepared = { ok: true, signedIn: true, checks: [{ id: "signin", status: "pass" }] };

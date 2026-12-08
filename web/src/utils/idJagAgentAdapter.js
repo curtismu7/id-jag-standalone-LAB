@@ -20,10 +20,10 @@ export function matchAgentPrompt(text) {
     || AGENT_PROMPTS[0];
 }
 
-export async function prepareLiveRun(client) {
-  let { data: config } = await client.get(`${API}/config`);
-  if (config.mode !== "pf-as") config = (await client.post(`${API}/mode`, { mode: "pf-as" })).data;
-  const { data } = await client.get(`${API}/preflight?${new URLSearchParams({ step: "issue", mode: "pf-as", origin: window.location.origin })}`);
+export async function prepareLiveRun(client, signal) {
+  let { data: config } = await client.get(`${API}/config`, { signal });
+  if (config.mode !== "pf-as") config = (await client.post(`${API}/mode`, { mode: "pf-as" }, { signal })).data;
+  const { data } = await client.get(`${API}/preflight?${new URLSearchParams({ step: "issue", mode: "pf-as", origin: window.location.origin })}`, { signal });
   const checks = Array.isArray(data?.checks) ? data.checks : [{ id: "preflight", label: "Pre-flight checks ran", status: "fail", detail: "The server did not return its playground pre-flight checks." }];
   return { ok: !checks.some((c) => c.status === "fail"), checks, signedIn: !!config.signedIn };
 }
@@ -50,8 +50,10 @@ const refusalText = (d) => [d?.error, d?.error_description, d?.message, d?.note]
 const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status === "number" && r.status >= 400 && r.status < 500;
 // HTTP transport/configuration failures are not policy refusals. An OAuth error returned by a 4xx response is.
 const isOAuthRefusal = (e) => {
-  const status = e?.response?.status;
-  const code = e?.response?.data?.error || e?.response?.data?.response?.error;
+  const data = e?.response?.data;
+  const status = data?.mcpStatus ?? e?.response?.status;
+  const code = data?.error || data?.response?.error;
+  if (typeof status === "number" && status >= 500) return false;
   return (status === 401 || status === 403) || (status >= 400 && status < 500 && typeof code === "string" && code !== "not_configured");
 };
 function failureHop(error, kind, from, to, next, live) {
@@ -82,8 +84,11 @@ function makeHop(n, kind, from, to, verdict, data, extra = {}, live = false) {
 }
 
 /** The exact same issue → inspect → redeem → tools/list → tools/call engine calls as the old playground buttons. */
-export async function runIdJagAgent(text, { client = api, live = false, prepare } = {}) {
+export async function runIdJagAgent(text, { client = api, live = false, prepare, signal } = {}) {
   const intent = matchAgentPrompt(text);
+  const runId = typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : null;
+  const post = (path, body = {}) => client.post(`${API}${path}`, { ...body, ...(runId ? { runId } : {}) }, { signal });
+  const malformed = (message, request) => ({ response: { data: { error: "malformed_engine_response", message, request } } });
   const hops = [];
   let inspection, gate;
   const next = (kind, from, to, verdict, data, extra = {}) => {
@@ -91,8 +96,11 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare 
     hops.push(hop); return hop;
   };
   if (live) {
-    try { gate = await (prepare ? prepare() : prepareLiveRun(client)); }
-    catch (e) { gate = { transportError: e, checks: [{ id: "preflight", label: "Pre-flight checks ran", status: "fail", detail: refusalText(bodyOf(e)) }] }; }
+    try { gate = await (prepare ? prepare(signal) : prepareLiveRun(client, signal)); }
+    catch (e) {
+      if (signal?.aborted) throw signal.reason;
+      gate = { transportError: e, checks: [{ id: "preflight", label: "Pre-flight checks ran", status: "fail", detail: refusalText(bodyOf(e)) }] };
+    }
     if (gate.transportError) {
       failureHop(gate.transportError, "gateway-check", "agent", "idp", next, live);
     } else if (!gate.ok) {
@@ -101,16 +109,21 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare 
       next("sign-in", "browser", "idp", "ok", { label: "The issuer session is already signed in.", response: { body: { checks: gate.checks } } }, { stages: stagesOf(gate.checks) });
     }
   }
+  let activeHop = "token-exchange";
   try {
     if (!gate || gate.ok) {
       if (intent.id === "account") {
-        const issued = (await client.post(`${API}/issue`, {})).data;
+        const issued = (await post("/issue")).data;
+        if (!issued.token?.claims || typeof issued.token.claims !== "object") throw malformed("The issue response has no decoded ID-JAG claims.", issued.request);
         next("token-exchange", "bff", "idp", "ok", issued);
-        inspection = (await client.post(`${API}/inspect`, {})).data;
-        const fail = inspection.checks?.some((c) => c.status === "fail");
-        next("gateway-check", "bff", "mcp-as", fail ? "deny" : "ok", { request: { body: { header: inspection.header, claims: inspection.claims } }, response: { body: { checks: inspection.checks || [] } } }, { stages: stagesOf(inspection.checks), ...(fail && { decision: { outcome: "DENY", by: "ID-JAG inspection", reasons: inspection.checks.filter((c) => c.status === "fail").map((c) => c.label) } }) });
+        activeHop = "gateway-check";
+        inspection = (await post("/inspect")).data;
+        if (!Array.isArray(inspection.checks)) throw malformed("The inspection response has no checks array.", inspection.request);
+        const fail = inspection.checks.some((c) => c.status === "fail");
+        next("gateway-check", "bff", "mcp-as", fail ? "deny" : "ok", { request: { body: { header: inspection.header, claims: inspection.claims } }, response: { body: { checks: inspection.checks } } }, { stages: stagesOf(inspection.checks), ...(fail && { decision: { outcome: "DENY", by: "ID-JAG inspection", reasons: inspection.checks.filter((c) => c.status === "fail").map((c) => c.label) } }) });
       } else {
-        const negative = (await client.post(`${API}/negative/${intent.id}`, {})).data;
+        activeHop = "gateway-check";
+        const negative = (await post(`/negative/${intent.id}`)).data;
         const refused = isRefusal(negative);
         const verdict = negative.skipped ? "skip" : refused ? "deny" : "error";
         // Negative-test results carry error fields at the top level, unlike the other playground responses.
@@ -122,17 +135,19 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare 
       }
     }
   } catch (e) {
-    failureHop(e, hops.length ? "tool-dispatched" : "token-exchange", "bff", hops.length ? "mcp" : "idp", next, live);
+    failureHop(e, activeHop, "bff", activeHop === "token-exchange" ? "idp" : "mcp-as", next, live);
   }
 
+  // A cancelled run belongs to an old UI generation. Its later engine calls must not start, and errors must not become evidence.
+  if (signal?.aborted) throw signal.reason;
   // A failed or skipped engine hop never supplies a successful continuation, including a stub that skipped its sign-in hop.
   const stopped = hops.some((h) => h.verdict !== "ok");
   if (!stopped) {
     let redeemed;
     try {
-      redeemed = (await client.post(`${API}/redeem`, {})).data;
+      redeemed = (await post("/redeem")).data;
       const failed = redeemed.status >= 400;
-      const verdict = !failed ? (redeemed.token?.claims ? "ok" : "error") : redeemed.status < 500 ? "deny" : "error";
+      const verdict = typeof redeemed.status !== "number" ? "error" : !failed ? (redeemed.token?.claims ? "ok" : "error") : redeemed.status < 500 ? "deny" : "error";
       next("api-call", "bff", "mcp-as", verdict, redeemed, {
         before: inspection?.claims, after: redeemed.token?.claims,
         ...(verdict === "deny" && { decision: { outcome: "DENY", by: "resource authorization server", reasons: [refusalText(redeemed.response || redeemed)] } }),
@@ -141,17 +156,23 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare 
       failureHop(e, "api-call", "bff", "mcp-as", next, live);
     }
     if (redeemed && redeemed.status < 400 && redeemed.token?.claims) {
+      let step = "tools-list";
       try {
-        const listed = (await client.post(`${API}/call`, {})).data;
+        const listed = (await post("/call")).data;
+        if (!Array.isArray(listed.tools) || !listed.tools.some((t) => t?.name === "get_record")) throw malformed("The tools/list response has no usable get_record tool.", listed.request);
         next("tools-list", "mcp-as", "mcp", "ok", listed);
-        const called = (await client.post(`${API}/call`, { tool: "get_record", arguments: { id: "prf-5d8e0c3a" } })).data;
-        next("tool-dispatched", "bff", "mcp", called.result?.isError ? "error" : "ok", called);
-        if (!called.result?.isError) next("agent-reply", "mcp", "agent", "ok", { response: { body: { text: called.result?.content?.map((c) => c.text).join(" ") } } });
+        step = "tool-dispatched";
+        const called = (await post("/call", { tool: "get_record", arguments: { id: "prf-5d8e0c3a" } })).data;
+        if (!called.result || typeof called.result !== "object" || !Array.isArray(called.result.content)) throw malformed("The tool response has no MCP content result.", called.request);
+        const text = called.result.content.filter((c) => c?.type === "text" && typeof c.text === "string").map((c) => c.text).join(" ").trim();
+        if (!called.result.isError && !text) throw malformed("The tool returned no agent text; no successful answer can be inferred.", called.request);
+        next("tool-dispatched", "bff", "mcp", called.result.isError ? "error" : "ok", called);
+        if (!called.result.isError) next("agent-reply", "mcp", "agent", "ok", { response: { body: { text } } });
       } catch (e) {
-        const kind = hops.some((h) => h.kind === "tools-list") ? "tool-dispatched" : "tools-list";
-        failureHop(e, kind, "bff", "mcp", next, live);
+        failureHop(e, step, "bff", "mcp", next, live);
       }
     }
+    if (signal?.aborted) throw signal.reason;
   }
   const remaining = [
     ["token-exchange", "bff", "idp"], ["api-call", "bff", "mcp-as"], ["tools-list", "mcp-as", "mcp"], ["tool-dispatched", "bff", "mcp"], ["agent-reply", "mcp", "agent"],
@@ -166,7 +187,7 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare 
   const outcome = errored ? "ERROR" : refused ? "DENY" : !complete ? "HOLD" : held ? "HOLD" : "PERMIT";
   return {
     intent, hops, outcome,
-    reply: outcome === "PERMIT" ? last?.response?.body?.text || "The ID-JAG flow and resource call completed."
+    reply: outcome === "PERMIT" ? last?.response?.body?.text
       : outcome === "ERROR" ? `The playground could not complete the run. ${refusalText(last?.response?.body)}`
         : outcome === "HOLD" ? `The existing playground skipped this test. ${refusalText(lastRan?.response?.body)}`
           : `The existing playground refused the request. ${refusalText(lastRan?.response?.body)}`,

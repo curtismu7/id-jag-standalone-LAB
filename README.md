@@ -145,7 +145,7 @@ The gateway-redeem run (Mock) shows the panel under its result: one run in time 
 npm test
 ```
 
-On Node 26, the verified Agent + Evidence run is 3142 tests: web 1889, hop-detail 31, server 958, resource-as 76, mcp-sample 24 and scripts 164. Run `npm run check:forbidden` and `bash scripts/check-ui-standard.sh`; on the conversion branch these pass. The canonical `check-css.sh`, Motion, agent-standard and UI-pattern findings—plus the missing shared `ConsoleViews` blocker—are recorded exactly in `docs/FINAL-UI-CONVERSION.md`; they are not all green. No test needs or may call a live tenant. Under heavy machine load a timing-based test can time out; rerun that file alone to confirm.
+On Node 26, the corrected Agent + Evidence run passed **3,155 tests**: web 1,896, hop-detail 31, server 964, resource-AS 76, mcp-sample 24 and scripts 164. The production Vite build passed with 640 modules. Run `npm run check:forbidden` and `bash scripts/check-ui-standard.sh`; on the conversion branch these pass. The canonical `check-css.sh`, Motion, agent-standard and UI-pattern findings—plus the missing shared `ConsoleViews` blocker—are recorded exactly in `docs/FINAL-UI-CONVERSION.md`; they are not all green. No test needs or may call a live tenant. Under heavy machine load a timing-based test can time out; rerun that file alone to confirm.
 
 ## PingFederate instances this kit has been verified against (2026-11-04)
 

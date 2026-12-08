@@ -20,17 +20,21 @@ export default function AgentEvidencePage() {
   const nextKey = useRef(0);
   const history = useRef([]);
   const pickerRef = useRef(null);
+  const runController = useRef(null);
 
   const ask = useCallback(async (text) => {
     const prompt = String(text || "").trim();
     if (!prompt || busy) return;
     const ticket = ++generation.current;
     const key = ++nextKey.current;
+    runController.current?.abort();
+    const controller = new AbortController();
+    runController.current = controller;
     history.current = [...history.current.filter((v) => v !== prompt), prompt].slice(-20);
     setBusy(true); setSelected(null); setRun(null);
     setTurns((old) => [...old, { id: `turn-${key}`, key, you: prompt, working: true }]);
     try {
-      const result = await runIdJagAgent(prompt, { client: defaultAgentClient(live), live });
+      const result = await runIdJagAgent(prompt, { client: defaultAgentClient(live), live, signal: controller.signal });
       if (ticket !== generation.current) return;
       setRun({ ...result, key, animate: true });
       setTurns((old) => old.map((turn) => turn.key === key ? { ...turn, working: false, text: result.reply, outcome: result.outcome, steps: result.hops } : turn));
@@ -43,6 +47,8 @@ export default function AgentEvidencePage() {
 
   const startOver = useCallback(() => {
     generation.current += 1;
+    runController.current?.abort();
+    runController.current = null;
     history.current = [];
     setBusy(false); setTurns([]); setRun(null); setSelected(null);
   }, []);
