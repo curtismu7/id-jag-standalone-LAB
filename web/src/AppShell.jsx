@@ -110,7 +110,7 @@ function Shell({ children }) {
         talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
         help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
         version={mode?.version || null}
-        showSignIn={me !== undefined}
+        showSignIn={me === null}
         signedIn={{ subject: me ? (me.name || me.email) : null, onSignIn: () => signIn(), onSignOut: () => signOut(signOutForm.current) }}
         returnTo={returnLinkFor("id-jag-standalone")}
         shelf={{ credentials: "omit" }}
