@@ -125,9 +125,9 @@ describe("ID-JAG playground page", () => {
   it.each([
     ["pf-as", /Mark leaves the company in the middle of a task/],
     ["pf-pf", /Lena's company runs its own PingFederate/],
-    ["mock", /Mary's agent calls the sample MCP server, rehearsed offline/],
-    ["byo", /Lena reads shared data from Acme/],
-  ])("shows the %s talk track, in the generic vertical by default", async (m, title) => {
+    ["mock", /Mary's agent calls .*, rehearsed offline/],
+    ["byo", /Lena reads shared data from/],
+  ])("shows the %s talk track, in the default vertical", async (m, title) => {
     localStorage.setItem("idjag.playground.mode", m);
     mount(config({ mode: m }));
     const panel = await screen.findByTestId("story-panel");

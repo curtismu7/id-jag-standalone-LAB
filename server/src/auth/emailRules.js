@@ -19,7 +19,9 @@ export function checkEmail(claims, domains) {
   if (!domains.includes(m[2].toLowerCase())) {
     return refuse('domain', `Only ${domains.join(', ')} email addresses may sign in.`);
   }
-  if (m[1].includes('+')) return refuse('plus', 'Plus-addressed emails (name+tag@...) may not sign in. Use your primary address.');
+  // The kit's own demo account (owner, 2026-12-08): exempt from this one rule only.
+  const demoUser = claims.sub === 'demouser' || claims.preferred_username === 'demouser';
+  if (!demoUser && m[1].includes('+')) return refuse('plus', 'Plus-addressed emails (name+tag@...) may not sign in. Use your primary address.');
   if (claims.email_verified !== true) return refuse('unverified', 'Your email address is not verified at your identity provider.');
   return null;
 }

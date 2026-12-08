@@ -10,6 +10,7 @@ describe("StoryPanel", () => {
   });
 
   it("shows the generic story with the first step open and the proof", () => {
+    localStorage.setItem("idjag.story.vertical", "generic");
     render(<StoryPanel mode="byo" />);
     expect(screen.getByRole("heading", { name: /Lena reads shared data from Acme/ })).toBeInTheDocument();
     expect(screen.getByText(/Bring in the partner's ID-JAG/)).toBeInTheDocument();
@@ -65,5 +66,22 @@ describe("StoryPanel", () => {
     unmount();
     render(<StoryPanel mode="byo" />);
     expect(within(screen.getByTestId("story-panel")).getByRole("button", { name: "Show talk track" })).toHaveAttribute("aria-expanded", "false");
+  });
+});
+
+describe("StoryPanel sign-in and default vertical", () => {
+  it("defaults to Ping Air", () => {
+    render(<StoryPanel mode="pf-as" />);
+    expect(screen.getByLabelText("Vertical")).toHaveValue("airlines");
+    expect(screen.getByText("Story S13 · Ping Air")).toBeInTheDocument();
+  });
+
+  it("offers sign-in in step 1 only when the page passes a handler", () => {
+    const onSignIn = vi.fn();
+    const { rerender } = render(<StoryPanel mode="pf-as" />);
+    expect(screen.queryByRole("button", { name: "Sign in at PingFederate" })).toBeNull();
+    rerender(<StoryPanel mode="pf-as" onSignIn={onSignIn} />);
+    fireEvent.click(screen.getByRole("button", { name: "Sign in at PingFederate" }));
+    expect(onSignIn).toHaveBeenCalled();
   });
 });

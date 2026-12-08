@@ -81,6 +81,8 @@ function Shell({ children }) {
               realAvailable: mode.live?.ready,
               realHint: mode.live?.ready ? undefined : `Live needs: ${(mode.live?.missing || []).join(", ")}`,
             } : undefined}
+            showSignIn={me === null}
+            signedIn={{ onSignIn: () => signIn() }}
             theme={{ value: theme, onChange: pickTheme }}
             fontSize={{ value: fontStep, onChange: setFontStep }}
             present={{ active: present?.present, onToggle: () => present?.set(!present?.present), label: "Present" }}
@@ -93,7 +95,6 @@ function Shell({ children }) {
             <VerifyMark id="id-jag-standalone" />
           </TopMenu>
         </span>
-        {me === null && <button type="button" className="shell-theme shell-signin" onClick={() => signIn()}>Sign in</button>}
       </header>
       <ModeBanner />
       <ReturnLink app="id-jag-standalone" />

@@ -887,7 +887,8 @@ export default function IdJagPlaygroundPage() {
         {config && <BackendsStrip client={client} mode={isMock ? "mock" : config.mode || mode} />}
         {config && !isMock && (config.mode || mode) === "pf-as" && <InteropPanel client={client} base={API} />}
         <p className="ijp-story" data-testid="ijp-story"><strong>The story.</strong> {text.story}</p>
-        <StoryPanel mode={mode} />
+        {/* Same sign-in as the step 1 card below, offered where the talk track asks for it. */}
+        <StoryPanel mode={mode} onSignIn={config && !isMock && !isByo && pfReady && !signedInHere ? (realSaml ? () => signInApp(RETURN_TO) : signIn) : undefined} />
 
         {config && (
           <section className="ijp-actors" aria-label="Who plays which role">
@@ -942,7 +943,7 @@ export default function IdJagPlaygroundPage() {
               ) : (
                 <>
                   <p className="ijp-status" data-testid="ijp-signin-status">{signInStatus}</p>
-                  <button type="button" className="ijp-btn ijp-btn--primary" onClick={realSaml ? () => signInApp(RETURN_TO) : signIn} disabled={isMock || !pfReady || !!busy}>{realSaml ? "Sign in to this app" : text.signInTitle}</button>
+                  <button type="button" className="ijp-btn ijp-btn--primary primary ijp-signin" onClick={realSaml ? () => signInApp(RETURN_TO) : signIn} disabled={isMock || !pfReady || !!busy}>{realSaml ? "Sign in to this app" : text.signInTitle}</button>
                 </>
               )}
             </>

@@ -175,6 +175,13 @@ describe('OIDC sign-in', () => {
     expect((await agent.get('/api/me')).status).toBe(401);
   });
 
+  it('lets demouser sign in with a plus address, and nothing else about the rules changes', async () => {
+    provider.claims = { sub: 'demouser', email: 'alice+demo@pingidentity.com' };
+    expect((await (await signIn()).agent.get('/api/me')).status).toBe(200);
+    provider.claims = { sub: 'demouser', email: 'alice+demo@gmail.com' };
+    expect((await signIn()).cb.status).toBe(403);
+  });
+
   it('grants admin from the group claim (configurable name and value)', async () => {
     provider.claims = { groups: ['staff', 'demo-admins'] };
     expect((await (await signIn()).agent.get('/api/me')).body.isAdmin).toBe(true);
