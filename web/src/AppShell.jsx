@@ -68,13 +68,29 @@ function Shell({ children }) {
   const brandMark = <span className="id-jag-brand-marks"><img src="/branding/ping-logo.png" alt="" /><span role="img" aria-label="Ping Identity" className="id-jag-brand-a11y">Ping Identity</span>{customer.brand?.logoUrl && <img src={customer.brand.logoUrl} alt="" />}</span>;
   const extra = <><span className="id-jag-verify"><VerifyMark id="id-jag-standalone" /></span>{me?.isAdmin && <span className="shell-badge" data-admin-only="">Admin</span>}</>;
 
+  const [resetError, setResetError] = useState("");
+  const resetting = useRef(false);
+  const resetLab = async () => {
+    if (resetting.current) return;
+    resetting.current = true;
+    try {
+      await api.post("/api/id-jag-playground/restart", {});
+      setResetError("");
+      window.dispatchEvent(new CustomEvent("lab:top-menu-reset"));
+    } catch (err) {
+      setResetError(err?.response?.data?.message || err?.response?.data?.error || "The server could not reset the lab. Your previous run has not been cleared; try again.");
+    } finally { resetting.current = false; }
+  };
+
   return (
     <div className="shell" ref={shell} onClickCapture={(event) => {
-      // The pinned TopMenu's desktop Reset dispatches this event, but its sheet Reset does not yet.
-      // Bridge the existing button here, without forking the vendored component; its own onReset still posts /restart.
-      if (event.target.closest?.('[data-testid="sheet-reset"]')) {
-        try { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); } catch { /* a headless test DOM may not dispatch */ }
+      if (event.target.closest?.('[data-testid="reset"]')) {
+        // The shared desktop Reset dispatches lab:top-menu-reset after calling onReset.
+        // The capture listener below suppresses only that duplicate dispatch, not mobile's bridge.
+        const stopDuplicate = (e) => { e.stopImmediatePropagation(); window.removeEventListener('lab:top-menu-reset', stopDuplicate, true); };
+        window.addEventListener('lab:top-menu-reset', stopDuplicate, true);
       }
+      if (event.target.closest?.('[data-testid="sheet-reset"]')) void resetLab();
     }}>
       <ShellBar
         brand={{ mark: brandMark, name: customer.name || "ID-JAG Kit", href: "/" }}
@@ -87,7 +103,7 @@ function Shell({ children }) {
           realAvailable: mode.switching ? false : mode.live?.ready,
           realHint: mode.live?.ready ? undefined : `Live needs: ${(mode.live?.missing || []).join(", ")}`,
         } : undefined}
-        onReset={here === "/" || here === "/details" ? () => { api.post("/api/id-jag-playground/restart", {}).catch(() => {}); } : undefined}
+        onReset={here === "/" || here === "/details" ? resetLab : undefined}
         theme={{ value: theme, onChange: pickTheme }}
         fontSize={{ value: fontStep, onChange: setFontStep }}
         present={{ active: present?.present, onToggle: () => present?.set(!present?.present), label: "Present" }}
@@ -105,6 +121,7 @@ function Shell({ children }) {
       <ReturnLink app="id-jag-standalone" />
       <ClaimBanner />
       <PresentBar />
+      {resetError && <p role="alert" className="claim-banner">{resetError}</p>}
       {children}
       <SignInModal />
       <TalkTrackDialog isOpen={talkOpen} onClose={() => setTalkOpen(false)} talk={pageTalkSteps()} />

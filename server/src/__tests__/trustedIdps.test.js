@@ -95,7 +95,7 @@ describe('trusted-IdP registry module (v2)', () => {
 
 describe('byo mode: your IdP -> our resource AS', () => {
   const byoSession = () => ({ idJagPlaygroundMode: 'byo', save: (cb) => cb() });
-  beforeEach(() => fetchMock.mockResolvedValue(reply(200, { keys: [] }))); // JWKS: no key, signature fails, no network
+  beforeEach(() => fetchMock.mockResolvedValue(reply(200, { keys: [] }))); // an empty stub JWKS cannot verify the fixture
 
   it('is always offered and selectable', async () => {
     const res = await send(appWith({ save: (cb) => cb() }), 'post', '/pg/mode', { mode: 'byo' });
@@ -130,7 +130,7 @@ describe('byo mode: your IdP -> our resource AS', () => {
     expect(byId.iss.status).toBe('pass');
     expect(byId.aud).toEqual(expect.objectContaining({ status: 'pass', expected: AS }));
     expect(byId.client_id).toEqual(expect.objectContaining({ status: 'pass', expected: 'partner-knows-us-as' }));
-    expect(byId.signature.status).toBe('fail');
+    expect(byId.signature.status).toBe('error'); // the stub JWKS cannot verify this fixture; not an authorization refusal
     expect(fetchMock.mock.calls[0][0]).toBe(`${OUT}/jwks`);
     expect(session.idJagPlayground.byo).toEqual({ target: 'resource-as', idpId: 'partner' });
 

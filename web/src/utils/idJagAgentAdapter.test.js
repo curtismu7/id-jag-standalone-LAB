@@ -82,6 +82,22 @@ describe("ID-JAG agent prompts", () => {
     expect(run.hops.find((h) => h.kind === "api-call").verdict).toBe("error");
   });
 
+  test("an arbitrary HTTP 4xx redemption response is an error, not an OAuth refusal", async () => {
+    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : url.endsWith("/inspect") ? { checks: [] } : { status: 422, response: { message: "Not an OAuth decision" } } })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops.find((h) => h.kind === "api-call")).toMatchObject({ verdict: "error" });
+    expect(run.hops.find((h) => h.kind === "api-call").decision).toBeUndefined();
+  });
+
+  test("a replay setup failure names inspection/gateway verification, never tool dispatch", async () => {
+    const client = { post: vi.fn().mockResolvedValue({ data: { pass: false, note: "setup redeem failed (502 Bad gateway)" } }) };
+    const run = await runIdJagAgent("Replay a redeemed assertion", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.reply).toContain("The playground could not complete the run. setup redeem failed");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").verdict).toBe("skip");
+  });
+
   for (const [name, mutate, kind] of [
     ["tools/list without tools", (url, data) => url.endsWith("/call") && !data.tool ? { request: { endpoint: "POST https://mcp.example.com/mcp" } } : null, "tools-list"],
     ["tools/call without a result", (url, data) => url.endsWith("/call") && data.tool ? { request: { endpoint: "POST https://mcp.example.com/mcp" } } : null, "tool-dispatched"],
@@ -145,12 +161,58 @@ describe("ID-JAG agent prompts", () => {
     expect(run.hops.find((h) => h.kind === "tool-dispatched").decision).toBeUndefined();
   });
 
+  test.each([
+    ["invalid_token", "Expired resource token"],
+    ["insufficient_scope", "This resource needs another scope"],
+  ])("a genuine OAuth resource refusal (%s) remains DENY", async (code, detail) => {
+    const client = { post: vi.fn(async (url, body) => {
+      if (url.endsWith("/issue")) return { data: { token: { claims: {} } } };
+      if (url.endsWith("/inspect")) return { data: { checks: [] } };
+      if (url.endsWith("/redeem")) return { data: { status: 200, token: { claims: {} } } };
+      if (url.endsWith("/call") && !body.tool) return { data: { tools: [{ name: "get_record" }], deniedTools: [] } };
+      throw Object.assign(new Error("OAuth resource refusal"), { response: { status: 403, data: { error: code, error_description: detail } } });
+    }) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("DENY");
+    expect(run.hops.find((h) => h.kind === "tool-dispatched")).toMatchObject({ verdict: "deny" });
+    expect(run.hops.find((h) => h.kind === "tool-dispatched").decision.outcome).toBe("DENY");
+  });
+
   test("an engine exception is not rendered as an authorization success", async () => {
     const client = { post: vi.fn().mockRejectedValue(Object.assign(new Error("offline"), { response: { data: { error: "resource_unreachable" } } })) };
     const run = await runIdJagAgent("Get my account data", { client });
     expect(run.outcome).toBe("ERROR");
     expect(run.hops.find((h) => h.verdict === "error").response.body.error).toBe("resource_unreachable");
     expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(4);
+  });
+
+  test("an inspection execution failure is ERROR, not an authorization decision", async () => {
+    const client = { post: vi.fn(async (url) => ({ data: url.endsWith("/issue") ? { token: { claims: {} } } : { checks: [{ id: "signature", status: "error", label: "Signature verification could not run", actual: "Stub JWKS unavailable" }] } })) };
+    const run = await runIdJagAgent("Get my account data", { client });
+    expect(run.outcome).toBe("ERROR");
+    expect(run.hops[1].verdict).toBe("error");
+    expect(run.hops[1].decision).toBeUndefined();
+  });
+
+  for (const error of ["invalid_origin", "stale_agent_run", "no_id_jag", "no_access_token", "sign_in_required"]) {
+    test(`playground ${error} is an unsuccessful run, not an OAuth refusal`, async () => {
+      const client = { post: vi.fn().mockRejectedValue(Object.assign(new Error("playground did not run"), { response: { status: 409, data: { error } } })) };
+      const run = await runIdJagAgent("Get my account data", { client });
+      expect(run.outcome).toBe("ERROR");
+      expect(run.hops[0].decision).toBeUndefined();
+    });
+  }
+
+  test("cancelled mock work does not start the next stage", async () => {
+    const controller = new AbortController();
+    let listed = false;
+    const client = { post: vi.fn(async (url, body, options) => {
+      if (url.endsWith("/call") && !body.tool) { listed = true; return { data: { tools: [] } }; }
+      if (url.endsWith("/redeem")) controller.abort();
+      return mockApi.post(url, body, options);
+    }) };
+    await expect(runIdJagAgent("Get my account data", { client, signal: controller.signal })).rejects.toMatchObject({ name: "AbortError" });
+    expect(listed).toBe(false);
   });
 });
 

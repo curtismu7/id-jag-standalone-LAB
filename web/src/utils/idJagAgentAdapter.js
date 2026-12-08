@@ -47,14 +47,16 @@ function httpPart(value, fallback = {}) {
 }
 const bodyOf = (error) => error?.response?.data || { error: "request_failed", error_description: error?.message || "The playground step failed." };
 const refusalText = (d) => [d?.error, d?.error_description, d?.message, d?.note].filter(Boolean).join(": ") || "The playground did not return a result.";
-const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status === "number" && r.status >= 400 && r.status < 500;
-// HTTP transport/configuration failures are not policy refusals. An OAuth error returned by a 4xx response is.
+const isRefusal = (r) => !r?.skipped && r?.pass === true && typeof r?.status === "number" && r.status >= 400 && r.status < 500 && typeof r?.error === "string";
+// The adapter sees the playground's own HTTP errors too: validate a status with its OAuth payload,
+// never treat an arbitrary 401/403/4xx as proof of an authorization decision.
+// RFC 6749 token errors plus RFC 6750 protected-resource errors. Local playground failures are not decisions.
+const OAUTH_ERRORS = new Set(["invalid_request", "invalid_client", "invalid_grant", "unauthorized_client", "unsupported_grant_type", "invalid_scope", "invalid_target", "access_denied", "invalid_token", "insufficient_scope"]);
 const isOAuthRefusal = (e) => {
   const data = e?.response?.data;
   const status = data?.mcpStatus ?? e?.response?.status;
   const code = data?.error || data?.response?.error;
-  if (typeof status === "number" && status >= 500) return false;
-  return (status === 401 || status === 403) || (status >= 400 && status < 500 && typeof code === "string" && code !== "not_configured");
+  return typeof status === "number" && status >= 400 && status < 500 && typeof code === "string" && OAUTH_ERRORS.has(code);
 };
 function failureHop(error, kind, from, to, next, live) {
   const data = bodyOf(error);
@@ -67,7 +69,7 @@ function failureHop(error, kind, from, to, next, live) {
 function stagesOf(checks) {
   return (Array.isArray(checks) ? checks : []).map((c) => ({
     name: c.label || c.id || "Playground check",
-    result: c.status === "pass" ? "pass" : c.status === "warn" ? "pass" : c.status === "fail" ? "fail" : "skip",
+    result: c.status === "pass" ? "pass" : c.status === "warn" ? "pass" : c.status === "fail" || c.status === "error" ? "fail" : "skip",
     ...(c.status === "warn" ? { note: `warning: ${c.detail || c.actual || "see the playground pre-flight"}` } : c.detail || c.actual ? { note: String(c.detail || c.actual) } : {}),
   }));
 }
@@ -87,7 +89,10 @@ function makeHop(n, kind, from, to, verdict, data, extra = {}, live = false) {
 export async function runIdJagAgent(text, { client = api, live = false, prepare, signal } = {}) {
   const intent = matchAgentPrompt(text);
   const runId = typeof crypto?.randomUUID === "function" ? crypto.randomUUID() : null;
-  const post = (path, body = {}) => client.post(`${API}${path}`, { ...body, ...(runId ? { runId } : {}) }, { signal });
+  const post = (path, body = {}) => {
+    if (signal?.aborted) throw signal.reason;
+    return client.post(`${API}${path}`, { ...body, ...(runId ? { runId } : {}) }, { signal });
+  };
   const malformed = (message, request) => ({ response: { data: { error: "malformed_engine_response", message, request } } });
   const hops = [];
   let inspection, gate;
@@ -119,8 +124,9 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
         activeHop = "gateway-check";
         inspection = (await post("/inspect")).data;
         if (!Array.isArray(inspection.checks)) throw malformed("The inspection response has no checks array.", inspection.request);
+        const inspectionError = inspection.checks.some((c) => c.status === "error");
         const fail = inspection.checks.some((c) => c.status === "fail");
-        next("gateway-check", "bff", "mcp-as", fail ? "deny" : "ok", { request: { body: { header: inspection.header, claims: inspection.claims } }, response: { body: { checks: inspection.checks } } }, { stages: stagesOf(inspection.checks), ...(fail && { decision: { outcome: "DENY", by: "ID-JAG inspection", reasons: inspection.checks.filter((c) => c.status === "fail").map((c) => c.label) } }) });
+        next("gateway-check", "bff", "mcp-as", inspectionError || fail ? inspectionError ? "error" : "deny" : "ok", { request: { body: { header: inspection.header, claims: inspection.claims } }, response: { body: { checks: inspection.checks } } }, { stages: stagesOf(inspection.checks), ...(fail && !inspectionError && { decision: { outcome: "DENY", by: "ID-JAG inspection", reasons: inspection.checks.filter((c) => c.status === "fail").map((c) => c.label) } }) });
       } else {
         activeHop = "gateway-check";
         const negative = (await post(`/negative/${intent.id}`)).data;
@@ -147,7 +153,8 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
     try {
       redeemed = (await post("/redeem")).data;
       const failed = redeemed.status >= 400;
-      const verdict = typeof redeemed.status !== "number" ? "error" : !failed ? (redeemed.token?.claims ? "ok" : "error") : redeemed.status < 500 ? "deny" : "error";
+      const refusal = !failed && typeof redeemed.status === "number" && redeemed.status < 500 && OAUTH_ERRORS.has(redeemed.response?.error);
+      const verdict = typeof redeemed.status !== "number" ? "error" : refusal ? "deny" : !failed ? (redeemed.token?.claims ? "ok" : "error") : "error";
       next("api-call", "bff", "mcp-as", verdict, redeemed, {
         before: inspection?.claims, after: redeemed.token?.claims,
         ...(verdict === "deny" && { decision: { outcome: "DENY", by: "resource authorization server", reasons: [refusalText(redeemed.response || redeemed)] } }),
@@ -188,7 +195,7 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
   return {
     intent, hops, outcome,
     reply: outcome === "PERMIT" ? last?.response?.body?.text
-      : outcome === "ERROR" ? `The playground could not complete the run. ${refusalText(last?.response?.body)}`
+      : outcome === "ERROR" ? `The playground could not complete the run. ${refusalText(last?.response?.body) || (last?.kind === "gateway-check" ? "Inspection or gateway verification did not complete." : "The engine step did not complete.")}`
         : outcome === "HOLD" ? `The existing playground skipped this test. ${refusalText(lastRan?.response?.body)}`
           : `The existing playground refused the request. ${refusalText(lastRan?.response?.body)}`,
     decision: { outcome, text: outcome === "ERROR" ? "The playground could not complete the run; later checks are skipped. This is not an authorization refusal." : outcome === "DENY" ? "The existing engine refused the request; no tool result is claimed." : outcome === "HOLD" ? "The existing engine did not run this test; no authorization decision is claimed." : "The ID-JAG was inspected, redeemed and used for the resource call returned by the engine." },

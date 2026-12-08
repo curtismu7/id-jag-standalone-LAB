@@ -86,8 +86,22 @@ describe("app shell", () => {
     render(<AppShell><p>child</p></AppShell>);
     fireEvent.click(screen.getByTestId("menu-button"));
     fireEvent.click(screen.getByTestId("sheet-reset"));
-    expect(reset).toHaveBeenCalledOnce();
+    await waitFor(() => expect(reset).toHaveBeenCalledOnce());
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/id-jag-playground/restart", expect.objectContaining({ method: "POST", body: "{}" })));
+    window.removeEventListener("lab:top-menu-reset", reset);
+  });
+
+  it("does not clear the run or claim Reset succeeded when the server reset fails", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 502 : 401, url === "/api/id-jag-playground/restart" ? '{"error":"reset_unavailable"}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    const reset = vi.fn();
+    window.addEventListener("lab:top-menu-reset", reset, { once: true });
+    render(<AppShell><p>existing run</p></AppShell>);
+    fireEvent.click(screen.getByTestId("menu-button"));
+    fireEvent.click(screen.getByTestId("sheet-reset"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("reset_unavailable");
+    expect(screen.getByText("existing run")).toBeInTheDocument();
+    expect(reset).not.toHaveBeenCalled();
     window.removeEventListener("lab:top-menu-reset", reset);
   });
 

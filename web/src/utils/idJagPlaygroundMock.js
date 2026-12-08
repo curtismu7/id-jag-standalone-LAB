@@ -213,7 +213,13 @@ function route(method, url, body) {
 }
 
 /** Axios-shaped stand-in: resolves { data } after a short simulated delay. */
-const reply = (method) => (url, body) => new Promise((ok, fail) => setTimeout(() => {
-  try { ok({ data: route(method, url, body) }); } catch (e) { fail(e); }
-}, 300));
+const reply = (method) => (url, body, { signal } = {}) => new Promise((ok, fail) => {
+  const abort = () => fail(signal.reason || new DOMException("The playground run was started over.", "AbortError"));
+  if (signal?.aborted) return abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  setTimeout(() => {
+    signal?.removeEventListener("abort", abort);
+    try { ok({ data: route(method, url, body) }); } catch (e) { fail(e); }
+  }, 300);
+});
 export const mockApi = { get: reply("get"), post: reply("post"), put: reply("put"), delete: reply("delete") };

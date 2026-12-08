@@ -24,6 +24,7 @@ export function decodeJwt(token) {
 
 /** Verify the ID-JAG signature against the IdP's JWKS. Returns { ok, note }. */
 export async function verifySignature(idJag, h, s) {
+  const { errors } = await import('jose');
   try {
     const { jwtVerify, createLocalJWKSet, importJWK } = await import('jose');
     const r = await outboundFetch(s.idp.jwksUrl, { signal: AbortSignal.timeout(10000) });
@@ -42,7 +43,8 @@ export async function verifySignature(idJag, h, s) {
     await jwtVerify(idJag, key, { algorithms: [h.alg || 'RS256'], clockTolerance: 5 });
     return { ok: true, note: 'valid' };
   } catch (err) {
-    return { ok: false, note: err.message };
+    // A bad signature or expired assertion is validation evidence, not an execution failure.
+    return { ok: false, error: !(err instanceof errors.JWSSignatureVerificationFailed || err instanceof errors.JWTExpired), note: err.message };
   }
 }
 
@@ -80,5 +82,6 @@ export async function inspect(idJag, s, verify = verifySignature) {
 
   const sig = await verify(idJag, h, s);
   add('signature', `Signature verifies against ${s.idp.name} JWKS`, sig.ok, `valid against ${s.idp.jwksUrl}`, sig.note, 'RFC 7523 §3 item 9');
+  if (sig.error) checks.at(-1).status = 'error'; // could not verify, not evidence of an authorization refusal
   return { header: h, claims: c, checks };
 }

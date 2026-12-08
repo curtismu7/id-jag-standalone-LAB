@@ -193,13 +193,12 @@ describe('POST /issue {protocol:"saml"}', () => {
     expect(session.idJagPlayground).toEqual(expect.objectContaining({ idJag, redeemed: false, saml: true }));
   });
 
-  it('maps a PingFederate refusal like the OIDC path: 502 id_jag_issue_failed with the PF error, nothing stored', async () => {
+  it('keeps a PingFederate OAuth refusal status and payload, and stores nothing', async () => {
     fetchMock.mockResolvedValueOnce(reply(400, { error: 'invalid_request', error_description: 'Certificate path validation failed' }));
     const session = samlSession();
     const res = await post(appWith(session), '/pg/issue', { protocol: 'saml' });
-    expect(res.status).toBe(502);
-    expect(res.body).toEqual(expect.objectContaining({ error: 'id_jag_issue_failed', pfError: 'invalid_request', pfErrorDescription: 'Certificate path validation failed' }));
-    expect(res.body.message).toContain('HTTP 400');
+    expect(res.status).toBe(400);
+    expect(res.body).toEqual({ error: 'invalid_request', error_description: 'Certificate path validation failed' });
     expect(JSON.stringify(res.body)).not.toContain('saml-client-secret');
     expect(session.idJagPlayground).toBeUndefined();
   });
