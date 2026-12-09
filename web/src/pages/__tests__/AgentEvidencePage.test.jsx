@@ -90,3 +90,11 @@ test("Real uses the same page, stubbed run and preflight wiring, with a REAL bad
   await screen.findByText("The playground refused the exchange.");
   expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("REFUSED");
 });
+
+test("the Console draws the lab's own actors before any run, not a blank diagram", () => {
+  render(<AgentEvidencePage />);
+  expect(screen.getByTestId("console-view")).toBeInTheDocument();
+  expect(screen.getByTestId("topology-canvas")).toBeInTheDocument();
+  expect(screen.queryByTestId("topology-empty")).toBeNull();
+  expect(screen.getByTestId("console-empty-run")).toBeInTheDocument(); // the hint stays; the diagram is not lit
+});

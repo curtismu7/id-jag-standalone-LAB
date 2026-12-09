@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AgentColumn from "../agent-run/AgentColumn.jsx";
 import EvidenceColumn from "../agent-run/EvidenceColumn.jsx";
 import ConsoleViews, { consoleViewKey, nextConsoleStep } from "../agent-run/ConsoleViews.jsx";
@@ -6,6 +6,7 @@ import useRevealedHops from "../agent-run/useRevealedHops.js";
 import { nowOf } from "../agent-run/nowLine.js";
 import { useAppMode } from "../mode/ModeContext.jsx";
 import { Json } from "../components/JsonPane.jsx";
+import { diagramForConsole } from "../utils/consoleDiagram.js";
 import { AGENT_PROMPTS, defaultAgentClient, runIdJagAgent } from "../utils/idJagAgentAdapter.js";
 import "./AgentEvidencePage.css";
 
@@ -118,8 +119,10 @@ export default function AgentRunPage({ onViewChange }) {
     working={busy || revealed.playing} decision={run && !busy ? run.decision : null} JsonView={Json} onReplay={revealed.replay} onSkip={revealed.playing ? revealed.skip : undefined}
     flowControls={revealed} saveTurns={fullRun ? [fullRun] : []} runKey={run?.key || ""} starterCast={["browser", "agent", "idp", "mcp-as", "mcp"]} real={liveMode}
   />;
+  const consoleGraph = useMemo(() => diagramForConsole(run?.hops, liveMode), [run?.hops, liveMode]);
   return <ConsoleViews
     labId="id-jag"
+    graph={consoleGraph}
     prompts={prompts} usedPrompts={history.current} busy={busy}
     onFill={setDraft} onAsk={ask} agent={agent} externalHeader={Boolean(onViewChange)} onViewChange={handleViewChange}
     run={{ hops: run?.hops || [], shown: revealed.shown, live: revealed, selected, onSelect: setSelected, runKey: run?.key || "", JsonView: Json, mode: liveMode ? "real" : "mock" }}
