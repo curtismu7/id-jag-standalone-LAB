@@ -62,6 +62,10 @@ export function EdgeLabels({ items, pointFor, present = false, onSelect, fallbac
     });
     return placeLabels({ edges: input, boxes, fontPx: present ? 14 : 11 });
   }, [boxes, items, present, sizes, pointFor]);
+  for (const item of items) {
+    // A caller-supplied centre is exact (for example, a phone's tested clear corridor); other labels avoid boxes.
+    if (item.at && placed.has(item.id)) placed.set(item.id, { ...placed.get(item.id), ...item.at });
+  }
   return (
     <ViewportPortal>
       {items.filter((e) => placed.has(e.id)).map((e) => {
@@ -80,15 +84,15 @@ export function EdgeLabels({ items, pointFor, present = false, onSelect, fallbac
 
 /** An expanded box is brought fully into view (zoomed in, up to 100%, so its details are readable); collapsing it fits everything again,
  *  also at most 100% (criterion 26: every fit in Topology and Flow is at most 1:1; React Flow's own default would allow 2x). */
-export function FitOpen({ open, closePadding = 0.12 }) {
-  const rf = useReactFlow();
+export function FitOpen({ open, closePadding = 0.12, fitView }) {
+  const fitted = fitView || useReactFlow().fitView;
   const was = useRef(null);
   useEffect(() => {
     const before = was.current; was.current = open;
     if (!open && !before) return undefined;
-    const t = setTimeout(() => rf.fitView(open ? { nodes: [{ id: open }], padding: 0.2, maxZoom: 1, duration: 250 } : { padding: closePadding, maxZoom: 1, duration: 250 }), 120); // after the box has been re-measured
+    const t = setTimeout(() => fitted(open ? { nodes: [{ id: open }], padding: 0.2, maxZoom: 1, duration: 250 } : { padding: closePadding, maxZoom: 1, duration: 250 }), 120); // after the box has been re-measured
     return () => clearTimeout(t);
-  }, [open, rf, closePadding]);
+  }, [open, fitted, closePadding]);
   return null;
 }
 
