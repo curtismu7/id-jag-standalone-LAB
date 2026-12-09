@@ -40,11 +40,9 @@ What works with no setup at all: every page; the playground in **Sample data (br
 
 For development, `npm run dev` starts the API on :4720 and Vite on :4723. The presenter script is [docs/talk-track.md](docs/talk-track.md) (press **Present** in the header).
 
-## Agent + Evidence and the Console blocker
+## Console and Agent + Evidence
 
-On `feat/agent-evidence`, `/details` is the Agent + Evidence view: a deterministic prompt adapter drives the same playground engine and renders its actual checks, redacted claims and resource call in Sequence, Movie reel, Topology, Tokens and Flow. A prompt in **All prompts** only fills the composer; **Send** runs it. The existing six playground modes, StoryPanel, presenter/talk-track controls and other pages remain, with the full playground at `/playground`.
-
-`/` is deliberately a **BLOCKED: kit, `ConsoleViews` not published** placeholder with links to Details and Playground. It is not a substitute Console. Once the shared component is available on AI-DEMO-Standalone main, it must supply the Console overview and retain the same run when **Show details** is selected.
+On `feat/agent-evidence`, `/` opens the shared Console. A Console preset fills and immediately submits; a typed message requires **Send**. **Show details** opens `/details`, retaining the mounted conversation, controlled draft and same deterministic playground run. Agent + Evidence renders its actual checks, redacted claims and resource call in Sequence, Movie reel, Topology, Tokens and Flow. The existing six playground modes, StoryPanel, presenter/talk-track controls and other pages remain, with the full playground at `/playground`.
 
 ## Settings file
 
@@ -145,7 +143,7 @@ The gateway-redeem run (Mock) shows the panel under its result: one run in time 
 npm test
 ```
 
-On Node 26, the corrected Agent + Evidence run passed **3,155 tests**: web 1,896, hop-detail 31, server 964, resource-AS 76, mcp-sample 24 and scripts 164. The production Vite build passed with 640 modules. Run `npm run check:forbidden` and `bash scripts/check-ui-standard.sh`; on the conversion branch these pass. The canonical `check-css.sh`, Motion, agent-standard and UI-pattern findings—plus the missing shared `ConsoleViews` blocker—are recorded exactly in `docs/FINAL-UI-CONVERSION.md`; they are not all green. No test needs or may call a live tenant. Under heavy machine load a timing-based test can time out; rerun that file alone to confirm.
+On Node 26, the current suite and production build results are recorded in `docs/FINAL-UI-CONVERSION.md`. Run `npm run check:forbidden` and `bash scripts/check-ui-standard.sh`; on the conversion branch these pass. The canonical `check-css.sh`, Motion, agent-standard and UI-pattern findings are recorded there too; they are not all green. No test needs or may call a live tenant.
 
 ## PingFederate instances this kit has been verified against (2026-11-04)
 

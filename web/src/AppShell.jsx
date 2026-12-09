@@ -2,13 +2,15 @@ import VerifyMark from "./components/VerifyMark.jsx";
 // Opened from Customer Agent LAB (UC-LEARN8, UC-LEARN9, UC25 and UC40 route here): strip + header Back only.
 import ReturnLink from "./return-link/ReturnLink.jsx";
 import { returnLinkFor } from "./return-link/returnTargets.js";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useMe } from "./auth/useMe";
 import { signIn } from "./utils/signIn";
 import api from "./services/api";
 import { CustomerProvider, useCustomer } from "./customer/CustomerConfig";
 import SignInModal from "./components/SignInModal";
 import { ModeProvider, useAppMode } from "./mode/ModeContext";
+import AgentEvidencePage from "./pages/AgentEvidencePage.jsx";
+import { startConsoleViewOf } from "./agent-run/ConsoleViews.jsx";
 import { ClaimBanner, ModeBanner } from "./mode/ModeToggle";
 import { PresentBar, PresentProvider, usePresent } from "./present/PresentMode";
 import ShellBar from "./top-menu/ShellBar.jsx";
@@ -35,7 +37,10 @@ function initialTheme() {
 }
 
 /** The lab's customer branding and authentication ride in the standard kit's existing slots. */
-function Shell({ children }) {
+function Shell({ children, agentDestination }) {
+  const [agentView, setAgentView] = useState(() => ({ view: startConsoleViewOf("id-jag"), extra: null }));
+  // Same component and no view key: Console and Details retain the whole agent host subtree.
+  const publishView = useCallback((view, extra) => setAgentView({ view, extra }), []);
   const [theme, setTheme] = useState(initialTheme);
   const [fontStep, setFontStep] = useState(() => { try { return localStorage.getItem("idjag-font") || "M"; } catch { return "M"; } });
   useEffect(() => { applyFontSize(fontStep); try { localStorage.setItem("idjag-font", fontStep); } catch { /* blocked */ } }, [fontStep]);
@@ -61,7 +66,9 @@ function Shell({ children }) {
     setTheme(next);
   };
   const items = [
-    ...PAGES.map(([id, label]) => ({ id, label, href: id })),
+    // On the persistent agent host only the kit's emitted switches may change Console/Details;
+    // native duplicate anchors would reload and throw away the conversation and run.
+    ...PAGES.filter(([id]) => !agentDestination || !["/", "/details"].includes(id)).map(([id, label]) => ({ id, label, href: id })),
     ...(me?.isAdmin ? [{ id: "/account-requests", label: "Account requests", href: "/account-requests" }] : []),
     { id: "ietf", label: "IETF draft", href: SPEC_URL },
   ];
@@ -82,6 +89,36 @@ function Shell({ children }) {
     } finally { resetting.current = false; }
   };
 
+  const shellBar = {
+    brand: { mark: brandMark, name: customer.name || "ID-JAG Kit", href: "/" },
+    nav: { items, current: here },
+    postman: { repo: "curtismu7/id-jag-standalone-LAB", slug: "id-jag-standalone-lab" },
+    mode: mode?.status === "ready" ? {
+      // The lab keeps its internal "live" id; the standard UI calls the same mode "Real".
+      value: mode.mode === "live" ? "real" : "mock",
+      onChange: (v) => mode.choose(v === "real" ? "live" : "mock"),
+      realAvailable: mode.switching ? false : mode.live?.ready,
+      realHint: mode.live?.ready ? undefined : `Live needs: ${(mode.live?.missing || []).join(", ")}`,
+    } : undefined,
+    onReset: here === "/" || here === "/details" ? resetLab : undefined,
+    theme: { value: theme, onChange: pickTheme },
+    fontSize: { value: fontStep, onChange: setFontStep },
+    present: { active: present?.present, onToggle: () => present?.set(!present?.present), label: "Present" },
+    talkTrack: { active: talkOpen, onToggle: () => setTalkOpen((v) => !v) },
+    help: { onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" },
+    version: mode?.version || null,
+    showSignIn: me !== undefined,
+    signedIn: { subject: me ? (me.name || me.email) : null, onSignIn: () => signIn(), onSignOut: () => signOut(signOutForm.current) },
+    returnTo: returnLinkFor("id-jag-standalone"),
+    shelf: { credentials: "omit" },
+    extra: { node: extra, sheet: me?.isAdmin ? <span className="shell-badge">Admin</span> : null },
+  };
+  if (agentDestination) {
+    children = <AgentEvidencePage onViewChange={publishView} />;
+    shellBar.extra = { node: <>{extra}{agentView.extra?.node}</>, sheet: <>{shellBar.extra?.sheet}{agentView.extra?.sheet}</> };
+    // Start over stays here as an allowed lab action because the kit only emits destination switches.
+  }
+
   return (
     <div className="shell" ref={shell} onClickCapture={(event) => {
       if (event.target.closest?.('[data-testid="reset"]')) {
@@ -92,30 +129,7 @@ function Shell({ children }) {
       }
       if (event.target.closest?.('[data-testid="sheet-reset"]')) void resetLab();
     }}>
-      <ShellBar
-        brand={{ mark: brandMark, name: customer.name || "ID-JAG Kit", href: "/" }}
-        nav={{ items, current: here }}
-        postman={{ repo: "curtismu7/id-jag-standalone-LAB", slug: "id-jag-standalone-lab" }}
-        mode={mode?.status === "ready" ? {
-          // The lab keeps its internal "live" id; the standard UI calls the same mode "Real".
-          value: mode.mode === "live" ? "real" : "mock",
-          onChange: (v) => mode.choose(v === "real" ? "live" : "mock"),
-          realAvailable: mode.switching ? false : mode.live?.ready,
-          realHint: mode.live?.ready ? undefined : `Live needs: ${(mode.live?.missing || []).join(", ")}`,
-        } : undefined}
-        onReset={here === "/" || here === "/details" ? resetLab : undefined}
-        theme={{ value: theme, onChange: pickTheme }}
-        fontSize={{ value: fontStep, onChange: setFontStep }}
-        present={{ active: present?.present, onToggle: () => present?.set(!present?.present), label: "Present" }}
-        talkTrack={{ active: talkOpen, onToggle: () => setTalkOpen((v) => !v) }}
-        help={{ onClick: () => setHelpOpen(true), title: "What this lab is, and what is simulated" }}
-        version={mode?.version || null}
-        showSignIn={me === null}
-        signedIn={{ subject: me ? (me.name || me.email) : null, onSignIn: () => signIn(), onSignOut: () => signOut(signOutForm.current) }}
-        returnTo={returnLinkFor("id-jag-standalone")}
-        shelf={{ credentials: "omit" }}
-        extra={{ node: extra, sheet: me?.isAdmin ? <span className="shell-badge">Admin</span> : null }}
-      />
+      <ShellBar {...shellBar} />
       {me && <form ref={signOutForm} method="post" action="/auth/logout" hidden />}
       <ModeBanner />
       <ReturnLink app="id-jag-standalone" />
@@ -131,6 +145,6 @@ function Shell({ children }) {
   );
 }
 
-export default function AppShell({ children }) {
-  return <CustomerProvider><ModeProvider><PresentProvider><Shell>{children}</Shell></PresentProvider></ModeProvider></CustomerProvider>;
+export default function AppShell({ children, agentDestination }) {
+  return <CustomerProvider><ModeProvider><PresentProvider><Shell agentDestination={agentDestination}>{children}</Shell></PresentProvider></ModeProvider></CustomerProvider>;
 }

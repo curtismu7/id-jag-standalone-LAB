@@ -431,7 +431,7 @@ export default function TopMenu({
       )}
       {/* Phone menu sheet: the nav, then every tool in the bar's order, then the View body */}
       {sheetOpen && (
-        <nav className="sheet" id={sheetId} ref={sheetRef} aria-label="Menu" data-testid="menu-sheet">
+        <nav className="sheet" id={sheetId} ref={sheetRef} aria-label="Menu" data-testid="menu-sheet" onClick={(event) => { if (event.target.closest("[data-top-menu-close]")) { setSheetOpen(false); menuBtn.current?.focus(); } }}>
           {navItems.length > 0
             ? (
               <div className="sheet__nav">
@@ -441,6 +441,22 @@ export default function TopMenu({
               </div>
             )
             : children}
+          {mode && (
+            <div className="pop__row">
+              <span className="section-label" id="sheet-mode">Mode</span>
+              <div className="seg" role="group" aria-labelledby="sheet-mode" data-testid="sheet-mode-seg">
+                <button type="button" aria-pressed={mode.value === "mock"} data-testid="sheet-mode-mock" onClick={() => mode.value !== "mock" && mode.onChange("mock")}>Mock</button>
+                <button
+                  type="button"
+                  aria-pressed={mode.value === "real"}
+                  aria-disabled={mode.realAvailable === false}
+                  data-testid="sheet-mode-real"
+                  title={mode.realAvailable === false ? (mode.realHint || "Real is not configured. Mock keeps working.") : (mode.realHintAlways ? (mode.realHint || undefined) : undefined)}
+                  onClick={() => { if (mode.realAvailable !== false && mode.value !== "real") mode.onChange("real"); }}
+                >Real{mode.realAvailable === false && <Icon d={ICONS.lock} />}</button>
+              </div>
+            </div>
+          )}
           {demoStory && (
             <div className="pop__row">
               <span className="section-label" id="sheet-story">Demo or Story</span>

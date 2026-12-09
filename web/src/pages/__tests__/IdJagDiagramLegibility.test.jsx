@@ -207,7 +207,8 @@ describe("diagram text stays readable at every zoom the page allows", () => {
       expect(tooSmall(scanCardCss(text, card, KINDS), READABLE_MIN_ZOOM).map((f) => f.selector).sort()).toEqual([".ijx .cs", ".ijx .ct"]);
     });
     it("the app's own stylesheets include the evidence and diagram kits, none from node_modules", () => {
-      expect(cssFiles.filter((f) => f.endsWith(".css")).length).toBe(27);
+      expect(cssFiles.filter((f) => f.endsWith(".css")).length).toBe(28);
+      expect(cssFiles).toContain("src/agent-run/console.css");
       expect(cssFiles).toContain("src/run-observability/run-observability.css");
       expect(cssFiles).toContain("src/components/VerifyMark.css");
       expect(cssFiles).toContain("src/floating-dialog/floating-dialog.css");

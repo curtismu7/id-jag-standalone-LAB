@@ -109,7 +109,8 @@ export async function runIdJagAgent(text, { client = api, live = false, prepare,
     if (gate.transportError) {
       failureHop(gate.transportError, "gateway-check", "agent", "idp", next, live);
     } else if (!gate.ok) {
-      next("gateway-check", "agent", "idp", "deny", { status: 409, body: { error: "preflight_failed", error_description: "The playground's pre-flight refused the exchange; no token request was sent.", checks: gate.checks } }, { stages: stagesOf(gate.checks), decision: { outcome: "DENY", by: "existing playground pre-flight", reasons: gate.checks.filter((c) => c.status === "fail").map((c) => c.detail || c.label) } });
+      const reasons = gate.checks.filter((c) => c.status === "fail").map((c) => c.detail || c.label);
+      next("gateway-check", "agent", "idp", "deny", { status: 409, response: { error: "preflight_failed", error_description: reasons.join("; ") || "The playground's pre-flight refused the exchange; no token request was sent.", checks: gate.checks } }, { stages: stagesOf(gate.checks), decision: { outcome: "DENY", by: "existing playground pre-flight", reasons } });
     } else if (gate.signedIn) {
       next("sign-in", "browser", "idp", "ok", { label: "The issuer session is already signed in.", response: { body: { checks: gate.checks } } }, { stages: stagesOf(gate.checks) });
     }

@@ -315,6 +315,7 @@ describe("Live uses the existing playground gate", () => {
     const run = await runIdJagAgent("Get my account data", { client: api, live: true, prepare: () => prepared });
     expect(api.post).not.toHaveBeenCalledWith("/api/id-jag-playground/issue", expect.anything());
     expect(run.outcome).toBe("DENY");
+    expect(run.reply).toContain("Sign in first");
     expect(run.hops[0].stages[0]).toMatchObject({ result: "fail", note: "Sign in first" });
     expect(run.hops.filter((h) => h.verdict === "skip")).toHaveLength(5);
   });

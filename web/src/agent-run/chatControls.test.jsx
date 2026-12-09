@@ -115,7 +115,8 @@ describe("Show each step", () => {
 });
 
 describe("Opt-in multi-line composer", () => {
-  test("the taller draft stays beside Send, supports Shift+Enter, and fills a prompt without sending", () => {
+  test("the taller draft stays beside Send, supports Shift+Enter, and sends a picked prompt once it has landed", () => {
+    vi.useFakeTimers();
     const send = vi.fn();
     const pick = vi.fn();
     render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups: [{ label: "Prompts", items: [{ id: "a", text: "A draft to edit", onPick: pick }] }] }} composer={{ kind: "chat", multiLine: true, onSubmit: send }} />);
@@ -129,8 +130,8 @@ describe("Opt-in multi-line composer", () => {
     expect(send).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
     expect(send).not.toHaveBeenCalled();
-    fireEvent.keyDown(input, { key: "Enter" });
-    fireEvent.click(screen.getByTestId("composer-send"));
+    act(() => { vi.advanceTimersByTime(700); });
+    vi.useRealTimers();
     expect(send).toHaveBeenCalledOnce();
     expect(send).toHaveBeenCalledWith("A draft to edit");
     expect(pick).not.toHaveBeenCalled();

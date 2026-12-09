@@ -3,7 +3,7 @@ import api from "../services/api";
 import AppShell from "../AppShell";
 
 afterEach(() => vi.unstubAllGlobals());
-beforeEach(() => { window.history.replaceState(null, "", "/details"); localStorage.clear(); });
+beforeEach(() => { window.history.replaceState(null, "", "/details"); localStorage.clear(); sessionStorage.clear(); });
 const respond = (status, body) => vi.fn(() => Promise.resolve({ status, text: () => Promise.resolve(body) }));
 
 describe("api client", () => {
@@ -103,6 +103,46 @@ describe("app shell", () => {
     expect(screen.getByText("existing run")).toBeInTheDocument();
     expect(reset).not.toHaveBeenCalled();
     window.removeEventListener("lab:top-menu-reset", reset);
+  });
+
+  it("opens the direct Details initializer even when Console was remembered", async () => {
+    sessionStorage.setItem("agentRun.console:id-jag", JSON.stringify("console"));
+    window.history.replaceState(null, "", "/details?details=&from=entry-test");
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getByLabelText("Agent and Evidence")).toBeInTheDocument();
+    expect(screen.queryByTestId("console-view")).toBeNull();
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?from=entry-test");
+  });
+
+  it("keeps sign-in hidden while the identity request is loading", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getByTestId("console-view")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("composes one shell with Console destinations and preserves the mounted draft", async () => {
+    window.history.replaceState(null, "", "/");
+    sessionStorage.clear();
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getAllByTestId("shell-bar")).toHaveLength(1);
+    expect(screen.getByTestId("console-view")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Show details" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Console", exact: true })).toBeNull();
+    const input = screen.getByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "unfinished" } });
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/details");
+    expect(screen.getByTestId("agent-mode")).toHaveTextContent("MOCK");
+    expect(screen.getByTestId("composer-input")).toBe(input);
+    expect(input).toHaveValue("unfinished");
+    expect(screen.getAllByTestId("shell-bar")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/");
+    expect(screen.getByTestId("composer-input")).toBe(input);
+    expect(input).toHaveValue("unfinished");
   });
 
   it("resets the details run through the existing restart API", async () => {

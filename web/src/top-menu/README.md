@@ -37,7 +37,7 @@ One row that never wraps: 56px from 600px up, at most 64px at 375px. Container s
 The bar draws its own box (dark in both themes, the gradient rule, edge to edge); a lab sets nothing on it.
 1200 to 1299 hides labels, 1099 and under swaps Demo | Story for one Story toggle, 899 and under moves nav into the sheet.
 When the row would still overflow, `TopMenu` sets `data-fit` 1 to 5 on the bar: long labels go, then every label,
-then the Story toggle, then nav, then the phone layout. Below 600px every tool but Mode is in the Menu sheet.
+then the Story toggle, then nav, then the phone layout. Below 600px every tool is in the Menu sheet, with Mode after nav and before Demo | Story.
 
 ## Moving a lab (what changes for its tests)
 
@@ -48,7 +48,8 @@ then the Story toggle, then nav, then the phone layout. Below 600px every tool b
 - Text size is Small, Medium and Large (`view-font-S|M|L`). The `*-font-stepper` is gone.
 - Sign in is a neutral button in the row (`sign-in`). The centred slot and its red style are gone.
 - The Demo or Story group is named "Demo or Story" (it was "View").
-- A bare-node `extra` is hidden below 600px. Pass `{ node, sheet }` so the sheet has a copy.
+- The sheet's Mode group is `sheet-mode-seg` with `sheet-mode-mock` and `sheet-mode-real`; it keeps the same pressed, disabled and tooltip state as the bar.
+- A bare-node `extra` is hidden below 600px. Pass `{ node, sheet }` so the sheet has a copy. Arbitrary sheet controls keep the menu open; only a navigation control marked `data-top-menu-close` closes it after its action and returns keyboard focus to the Menu button. The agent-run kit's `ViewSwitch` supplies that opt-in on its sheet copy.
 - The bar must sit directly in the page body: its negative margin cancels the shared body padding.
 
 ## Vendor into an app
