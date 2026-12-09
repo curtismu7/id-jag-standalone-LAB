@@ -121,13 +121,12 @@ function Shell({ children, agentDestination }) {
 
   return (
     <div className="shell" ref={shell} onClickCapture={(event) => {
-      if (event.target.closest?.('[data-testid="reset"]')) {
-        // The shared desktop Reset dispatches lab:top-menu-reset after calling onReset.
-        // The capture listener below suppresses only that duplicate dispatch, not mobile's bridge.
+      if (event.target.closest?.('[data-testid="reset"], [data-testid="sheet-reset"]')) {
+        // The shared desktop and phone Reset both call onReset (resetLab) and then dispatch lab:top-menu-reset.
+        // resetLab dispatches it only after the server reset succeeds, so suppress the kit's unconditional duplicate.
         const stopDuplicate = (e) => { e.stopImmediatePropagation(); window.removeEventListener('lab:top-menu-reset', stopDuplicate, true); };
         window.addEventListener('lab:top-menu-reset', stopDuplicate, true);
       }
-      if (event.target.closest?.('[data-testid="sheet-reset"]')) void resetLab();
     }}>
       <ShellBar {...shellBar} />
       {me && <form ref={signOutForm} method="post" action="/auth/logout" hidden />}
