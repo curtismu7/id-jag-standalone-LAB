@@ -50,7 +50,7 @@ export function ModeBanner() {
   if (m.status === "ready" && m.mode === "mock" && m.signin && !m.signin.allowed) hints.push(m.signin.message);
   return (
     <div className="banner mode-banner" data-state={state} role="status" data-testid="mode-banner">
-      <strong className="mode-banner__badge">{state === "mock" ? "MOCK" : state === "live" ? "LIVE" : "MODE"}</strong>
+      <strong className="mode-banner__badge">{state === "mock" ? "MOCK" : state === "live" ? "REAL" : "MODE"}</strong>
       <span className="mode-banner__text">
         {state === "unknown" ? (m.status === "loading" ? "Checking the mode…" : "Could not read the mode from the server.") : NOTE[state]}
       </span>

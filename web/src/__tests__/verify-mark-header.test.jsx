@@ -21,7 +21,7 @@ describe("verification mark in the header", () => {
     render(<AppShell><p>child</p></AppShell>);
     const bar = await header();
     expect(await bar.findByText("Verified")).toBeInTheDocument();
-    expect(await bar.findByRole("link", { name: "Shelf" })).toBeInTheDocument();
+    expect(await bar.findByTestId("shelf-link")).toBeInTheDocument();
     expect(bar.queryByText("In progress")).toBeNull();
     expect(document.querySelectorAll(".verify")).toHaveLength(1);
     expect(bar.getByText("Verified").closest(".verify")).toHaveAttribute("title", expect.stringContaining("Every playground mode run on the mock"));

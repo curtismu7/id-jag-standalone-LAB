@@ -20,11 +20,10 @@ describe("return link", () => {
     const strip = screen.getByRole("note", { name: "Opened from Customer Agent LAB" });
     expect(strip).toHaveTextContent("UC40");
     expect((await screen.findByTestId("mode-banner")).nextElementSibling).toBe(strip);
-    expect(document.querySelector("header.shell-bar button.return-link--header")).not.toBeNull();
-    const backs = screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ });
-    expect(backs).toHaveLength(2);
-    fireEvent.click(backs[0]);
-    expect(assign).toHaveBeenCalledWith("http://127.0.0.1:5603/?returned=id-jag-standalone&uc=UC40");
+    expect(document.querySelector("header.shell-bar [data-testid='return-link']")).not.toBeNull();
+    const backs = screen.getAllByRole("link", { name: /Back to Customer Agent LAB/ });
+    expect(backs).toHaveLength(1);
+    expect(backs[0]).toHaveAttribute("href", "http://127.0.0.1:5603/?returned=id-jag-standalone&uc=UC40");
     await screen.findByRole("button", { name: "Sign in" });
   });
 
@@ -32,8 +31,7 @@ describe("return link", () => {
     const assign = vi.fn();
     vi.stubGlobal("location", { ...window.location, pathname: "/id-jag-kit/", search: "?from=customer-agent&uc=UC-LEARN9", assign });
     render(<AppShell><p>child</p></AppShell>);
-    fireEvent.click(screen.getAllByRole("button", { name: /Back to Customer Agent LAB/ })[0]);
-    expect(assign).toHaveBeenCalledWith("/customer-agent/?returned=id-jag-standalone&uc=UC-LEARN9");
+    expect(screen.getByTestId("return-link")).toHaveAttribute("href", "/customer-agent/?returned=id-jag-standalone&uc=UC-LEARN9");
     await screen.findByRole("button", { name: "Sign in" });
   });
 
@@ -43,8 +41,7 @@ describe("return link", () => {
     window.history.replaceState(null, "", "/?from=ai-demo-standalone&uc=UC-LEARN9");
     render(<AppShell><p>child</p></AppShell>);
     expect(screen.getByRole("note", { name: "Opened from AI Demo Standalone" }).textContent).toContain("UC-LEARN9");
-    fireEvent.click(screen.getAllByRole("button", { name: /Back to AI Demo Standalone/ })[0]);
-    expect(assign).toHaveBeenCalledWith("/ai-demo-standalone/?returned=id-jag-standalone&uc=UC-LEARN9");
+    expect(screen.getByTestId("return-link")).toHaveAttribute("href", "/ai-demo-standalone/?returned=id-jag-standalone&uc=UC-LEARN9");
   });
 
   it("no from, an unknown from or a bad id: no strip, no button", async () => {
@@ -53,6 +50,7 @@ describe("return link", () => {
       render(<AppShell><p>child</p></AppShell>);
       expect(screen.queryByRole("note", { name: /Opened from/ })).toBeNull();
       expect(screen.queryByRole("button", { name: /Back to/ })).toBeNull();
+      expect(screen.queryByTestId("return-link")).toBeNull();
       await screen.findByRole("button", { name: "Sign in" });
       cleanup();
     }

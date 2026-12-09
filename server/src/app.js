@@ -40,6 +40,7 @@ export function createApp({ workspaceResolver = () => DEFAULT_WORKSPACE } = {}) 
     console.warn(`[${c.slug}] SESSION_SECRET is not set; using a random one (sessions end on restart)`);
   }
   // ponytail: MemoryStore, one process, sessions lost on restart; swap in a shared store before running replicas.
+  // Agent continuation epochs live beside this store: changing to replicas also requires moving that registry.
   app.use(session({
     store: sessionStore, name: `${c.slug}.sid`, secret, resave: false, saveUninitialized: false,
     cookie: { httpOnly: true, sameSite: 'lax', secure: c.appOrigin.startsWith('https:') },

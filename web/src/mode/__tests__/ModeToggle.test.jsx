@@ -107,13 +107,13 @@ describe("switching", () => {
     expect(button("Mock")).toHaveAttribute("aria-pressed", "true");
   });
 
-  it("is a live page that never looks simulated: the banner says LIVE and Mock can be chosen again", async () => {
+  it("is a real page that never looks simulated: the banner says REAL and Mock can be chosen again", async () => {
     stub({ mode: LIVE });
     wrap();
     await waitFor(() => expect(button("Live")).toHaveAttribute("aria-pressed", "true"));
     const banner = screen.getByTestId("mode-banner");
     expect(banner).toHaveAttribute("data-state", "live");
-    expect(banner).toHaveTextContent("LIVE");
+    expect(banner).toHaveTextContent("REAL");
     expect(banner).not.toHaveTextContent("Nothing leaves this machine");
     expect(button("Mock")).not.toHaveAttribute("aria-disabled");
   });
@@ -141,13 +141,14 @@ describe("on every page", () => {
     localStorage.setItem("idjag.present", "1");
     stub();
     render(<AppShell><p>any page</p></AppShell>);
-    const select = await screen.findByRole("combobox", { name: "Mock or Real" });
-    await waitFor(() => expect(select).toHaveValue("mock"));
+    const mock = await screen.findByTestId("mode-mock");
+    await waitFor(() => expect(mock).toHaveAttribute("aria-pressed", "true"));
+    expect(screen.getByTestId("mode-real")).toBeInTheDocument();
     expect(screen.getByTestId("mode-banner")).toHaveAttribute("data-state", "mock");
     expect(document.documentElement.dataset.present).toBe("1");
     expect(screen.getByRole("toolbar", { name: "Presenter controls" })).toBeInTheDocument();
     expect(screen.getByTestId("mode-banner").closest("[data-admin-only]")).toBeNull(); // presenter mode hides admin things, never this
-    expect(within(screen.getByRole("banner")).getByRole("combobox", { name: "Mock or Real" })).toBeInTheDocument();
+    expect(within(screen.getByRole("banner")).getByRole("group", { name: "Mode" })).toBeInTheDocument();
   });
 });
 

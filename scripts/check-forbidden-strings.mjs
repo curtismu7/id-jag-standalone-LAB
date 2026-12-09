@@ -33,7 +33,11 @@ export function scan({ files, read, forbidden, allowlist }) {
   const findings = [];
   for (const file of files) {
     if (SELF.has(file)) continue;
-    const buf = read(file);
+    let buf;
+    try { buf = read(file); } catch (e) {
+      if (e?.code === 'ENOENT') continue; // Tracked in HEAD, but deliberately removed as part of this working-tree diff.
+      throw e;
+    }
     if (!isText(buf)) continue;
     buf.toString('utf8').split('\n').forEach((text, i) => {
       const line = i + 1;

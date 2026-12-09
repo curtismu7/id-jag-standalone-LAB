@@ -1,9 +1,10 @@
 // Tiny same-origin JSON client with an axios-like shape ({ status, data }, err.response),
 // so the page reads the same for the real API and the mock.
-async function request(method, url, body, { validateStatus = (s) => s >= 200 && s < 300 } = {}) {
+async function request(method, url, body, { validateStatus = (s) => s >= 200 && s < 300, signal } = {}) {
   const r = await fetch(url, {
     method,
     credentials: "same-origin",
+    signal,
     headers: body === undefined ? { Accept: "application/json" } : { Accept: "application/json", "Content-Type": "application/json" },
     body: body === undefined ? undefined : JSON.stringify(body),
   });

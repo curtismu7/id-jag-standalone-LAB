@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import api from "../services/api";
 import AppShell from "../AppShell";
 
 afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => { window.history.replaceState(null, "", "/details"); localStorage.clear(); sessionStorage.clear(); });
 const respond = (status, body) => vi.fn(() => Promise.resolve({ status, text: () => Promise.resolve(body) }));
 
 describe("api client", () => {
@@ -30,10 +31,11 @@ describe("app shell", () => {
     localStorage.setItem("idjag.theme", "light");
     render(<AppShell><p>child</p></AppShell>);
     expect(document.documentElement.dataset.theme).toBe("light");
-    fireEvent.change(screen.getByRole("combobox", { name: "Theme" }), { target: { value: "dark" } });
+    fireEvent.click(screen.getByTestId("view-menu"));
+    fireEvent.click(screen.getByTestId("view-theme-dark"));
     expect(document.documentElement.dataset.theme).toBe("dark");
     expect(localStorage.getItem("idjag.theme")).toBe("dark");
-    expect(screen.getByRole("link", { name: "Playground" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "Show details" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "Trusted IdPs" })).toHaveAttribute("href", "/trusted-idps");
     expect(screen.getByRole("link", { name: "Setup guides" })).toHaveAttribute("href", "/guides");
     expect(screen.getByRole("link", { name: "Learn" })).toHaveAttribute("href", "/learn");
@@ -57,7 +59,7 @@ describe("app shell", () => {
     vi.stubGlobal("fetch", respond(401, '{"error":"not_signed_in"}'));
     render(<AppShell><p>child</p></AppShell>);
     expect(await screen.findByRole("button", { name: "Sign in" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(screen.queryByTestId("sign-out")).toBeNull();
   });
 
   it("shows the signed-in user, an admin badge, and a same-origin POST sign-out", async () => {
@@ -66,8 +68,88 @@ describe("app shell", () => {
     render(<AppShell><p>child</p></AppShell>);
     expect(await screen.findByText("Ada")).toBeInTheDocument();
     expect(screen.getByText("Admin")).toBeInTheDocument();
-    const out = screen.getByRole("button", { name: "Sign out" });
-    expect(out.closest("form")).toHaveAttribute("action", "/auth/logout");
-    expect(out.closest("form")).toHaveAttribute("method", "post");
+    fireEvent.click(screen.getByTestId("who"));
+    const out = screen.getByRole("menuitem", { name: "Sign out" });
+    const form = document.querySelector("form[action='/auth/logout'][method='post']");
+    expect(form).not.toBeNull();
+    const submit = vi.spyOn(form, "submit").mockImplementation(() => {});
+    fireEvent.click(out);
+    expect(submit).toHaveBeenCalledOnce();
+    expect(out.closest("[data-admin-only]")).toBeNull();
+  });
+
+  it("bridges the shared mobile Reset to the same agent reset event and restart API as desktop", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 200 : 401, url === "/api/id-jag-playground/restart" ? '{"ok":true}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    const reset = vi.fn();
+    window.addEventListener("lab:top-menu-reset", reset, { once: true });
+    render(<AppShell><p>child</p></AppShell>);
+    fireEvent.click(screen.getByTestId("menu-button"));
+    fireEvent.click(screen.getByTestId("sheet-reset"));
+    await waitFor(() => expect(reset).toHaveBeenCalledOnce());
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/id-jag-playground/restart", expect.objectContaining({ method: "POST", body: "{}" })));
+    window.removeEventListener("lab:top-menu-reset", reset);
+  });
+
+  it("does not clear the run or claim Reset succeeded when the server reset fails", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 502 : 401, url === "/api/id-jag-playground/restart" ? '{"error":"reset_unavailable"}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    const reset = vi.fn();
+    window.addEventListener("lab:top-menu-reset", reset, { once: true });
+    render(<AppShell><p>existing run</p></AppShell>);
+    fireEvent.click(screen.getByTestId("menu-button"));
+    fireEvent.click(screen.getByTestId("sheet-reset"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("reset_unavailable");
+    expect(screen.getByText("existing run")).toBeInTheDocument();
+    expect(reset).not.toHaveBeenCalled();
+    window.removeEventListener("lab:top-menu-reset", reset);
+  });
+
+  it("opens the direct Details initializer even when Console was remembered", async () => {
+    sessionStorage.setItem("agentRun.console:id-jag", JSON.stringify("console"));
+    window.history.replaceState(null, "", "/details?details=&from=entry-test");
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getByLabelText("Agent and Evidence")).toBeInTheDocument();
+    expect(screen.queryByTestId("console-view")).toBeNull();
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/");
+    expect(window.location.search).toBe("?from=entry-test");
+  });
+
+  it("keeps sign-in hidden while the identity request is loading", async () => {
+    vi.stubGlobal("fetch", vi.fn(() => new Promise(() => {})));
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getByTestId("console-view")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Sign in" })).toBeNull();
+  });
+
+  it("composes one shell with Console destinations and preserves the mounted draft", async () => {
+    window.history.replaceState(null, "", "/");
+    sessionStorage.clear();
+    render(<AppShell agentDestination><p>child</p></AppShell>);
+    expect(screen.getAllByTestId("shell-bar")).toHaveLength(1);
+    expect(screen.getByTestId("console-view")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Show details" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Console", exact: true })).toBeNull();
+    const input = screen.getByTestId("composer-input");
+    fireEvent.change(input, { target: { value: "unfinished" } });
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/details");
+    expect(screen.getByTestId("agent-mode")).toHaveTextContent("MOCK");
+    expect(screen.getByTestId("composer-input")).toBe(input);
+    expect(input).toHaveValue("unfinished");
+    expect(screen.getAllByTestId("shell-bar")).toHaveLength(1);
+    fireEvent.click(screen.getByTestId("extra-view-switch"));
+    expect(window.location.pathname).toBe("/");
+    expect(screen.getByTestId("composer-input")).toBe(input);
+    expect(input).toHaveValue("unfinished");
+  });
+
+  it("resets the details run through the existing restart API", async () => {
+    const fetchMock = vi.fn((url, options = {}) => respond(url === "/api/id-jag-playground/restart" ? 200 : 401, url === "/api/id-jag-playground/restart" ? '{"ok":true}' : "{}")(url, options));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<AppShell><p>child</p></AppShell>);
+    fireEvent.click(screen.getByTestId("reset"));
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/id-jag-playground/restart", expect.objectContaining({ method: "POST", body: "{}" })));
   });
 });

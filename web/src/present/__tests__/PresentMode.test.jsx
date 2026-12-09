@@ -192,7 +192,8 @@ describe("admin-only contract", () => {
     expect(screen.getByRole("link", { name: "Trusted IdPs" })).toHaveAttribute("data-admin-only");
     expect(screen.getByRole("link", { name: "Setup guides" })).toHaveAttribute("data-admin-only");
     for (const name of ["Playground", "Inspector", "Learn"]) expect(screen.getByRole("link", { name })).not.toHaveAttribute("data-admin-only");
-    expect(screen.getByRole("button", { name: "Sign out" }).closest("[data-admin-only]")).toBeNull();
+    fireEvent.click(screen.getByTestId("who"));
+    expect(screen.getByRole("menuitem", { name: "Sign out" }).closest("[data-admin-only]")).toBeNull();
   });
 
   it("the stylesheet hides data-admin-only only under data-present", async () => {

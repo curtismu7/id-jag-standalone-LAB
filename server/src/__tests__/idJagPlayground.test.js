@@ -6,6 +6,11 @@ import request from 'supertest';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import router, { inspect, probeBackends, settings } from '../idJagPlayground.js';
 import { createApp } from '../app.js';
+import { sessionStore } from '../sessionStore.js';
+import { _forceMode, _resetMode } from '../mode.js';
+import { netguard } from '../outbound.js';
+import { MOCK_USER } from '../mock/env.js';
+import { CookieAccessInfo } from 'cookiejar';
 
 const ORIGIN = 'https://app.test';
 const PF = 'https://pf.test';
@@ -21,7 +26,7 @@ const goodIdJag = (over = {}, hdr = {}) => jwt({ alg: 'RS256', typ: 'oauth-id-ja
 });
 const accessToken = jwt({ alg: 'RS256' }, { iss: AS, sub: 'demouser', aud: 'mcp', scope: 'accounts:read' });
 
-const reply = (status, data) => ({ status, json: async () => data });
+const reply = (status, data) => ({ status, ok: status >= 200 && status < 300, json: async () => data });
 let fetchMock;
 
 function appWith(session) {
@@ -31,7 +36,15 @@ function appWith(session) {
   return app;
 }
 const post = (app, p, body) => request(app).post(p).set('Origin', ORIGIN).send(body || {});
+// Supertest is lazily thenable: subscribe now to start an old request before Reset or another run.
+const startPost = (app, p, body) => post(app, p, body).then((response) => response);
 const sentForm = (i) => new URLSearchParams(fetchMock.mock.calls[i][1].body);
+const deferred = () => {
+  let start, resolve, reject;
+  const started = new Promise((ok) => { start = ok; });
+  const response = new Promise((ok, fail) => { resolve = ok; reject = fail; });
+  return { started, resolve, reject, onStart: () => { start(); return response; } };
+};
 
 // pf-as fully configured (resource AS settings are Phase 2's, set here by hand).
 const PF_AS_ENV = {
@@ -74,6 +87,16 @@ describe('spec inspector', () => {
   it('reports a bad signature', async () => {
     const { checks } = await inspect(goodIdJag(), settings('pf-as'), async () => ({ ok: false, note: 'signature verification failed' }));
     expect(checks.find((c) => c.id === 'signature')).toEqual(expect.objectContaining({ status: 'fail', actual: 'signature verification failed' }));
+  });
+
+  it.each([
+    ['signature mismatch', { ok: false, note: 'signature verification failed' }, 'fail'],
+    ['expired assertion', { ok: false, note: 'exp check failed' }, 'fail'],
+    ['JWKS retrieval failure', { ok: false, error: true, note: 'Could not retrieve JWKS' }, 'error'],
+    ['malformed JWKS', { ok: false, error: true, note: 'JWKS is invalid' }, 'error'],
+  ])('distinguishes a %s from an execution error', async (_name, result, status) => {
+    const { checks } = await inspect(goodIdJag(), settings('pf-as'), async () => result);
+    expect(checks.find((c) => c.id === 'signature').status).toBe(status);
   });
 
   it('warns (not fails) on a long-lived ID-JAG', async () => {
@@ -229,6 +252,21 @@ describe('flow keeps every raw token server-side (pf-as, configured)', () => {
     expect(sentForm(1).get('scope')).toBe('admin:delete');
   });
 
+  it.each([
+    ['an arbitrary proxy error', 404, { error: 'proxy_not_found' }],
+    ['rate limiting', 429, { error: 'rate_limited' }],
+    ['a missing/non-JSON payload', 429, {}],
+    ['an upstream server failure', 502, { error: 'invalid_grant' }],
+  ])('negative tests: %s is not a passing refusal', async (_name, status, data) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockResolvedValueOnce(reply(status, data));
+    const res = await post(appWith(signedIn()), '/pg/negative/scope-not-granted');
+    expect(res.status).toBe(200);
+    expect(res.body.pass).toBe(false);
+    expect(res.body.status).toBe(status);
+    expect(res.body.error).toBe(data.error || null);
+  });
+
   it('negative tests: bad-signature tampers, client-mismatch swaps the client', async () => {
     fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() })).mockResolvedValueOnce(reply(400, { error: 'invalid_grant' }));
     expect((await post(appWith(signedIn()), '/pg/negative/bad-signature')).body.pass).toBe(true);
@@ -251,6 +289,135 @@ describe('flow keeps every raw token server-side (pf-as, configured)', () => {
     expect(res.body.error).toBe('scope_not_in_id_jag');
     expect(res.body.message).toContain('admin:all');
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe('agent run isolation', () => {
+  beforeEach(() => setEnv({ ...PF_AS_ENV, MCP_URL: 'https://mcp.test/mcp' }));
+  const signedIn = () => ({ idJagPlaygroundMode: 'pf-as', idJagIssuer: { mode: 'pf-as', refreshToken: 'rt-secret' } });
+  const deferred = () => {
+    let start, resolve;
+    const started = new Promise((ok) => { start = ok; });
+    const response = new Promise((ok) => { resolve = ok; });
+    return { started, resolve, onStart: () => { start(); return response; } };
+  };
+  const issue = async (app, runId) => {
+    const result = await post(app, '/pg/issue', { runId });
+    expect(result.body.message).toBeUndefined();
+    expect(result).toMatchObject({ status: 200, body: { runId } });
+  };
+
+  it('rejects a stale inspection after Start over and keeps a new run assertion out of the old run', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const inspectedIdJag = goodIdJag({}, { x5t: 'stub' });
+    fetchMock.mockResolvedValue(reply(200, { access_token: inspectedIdJag }));
+    session.idJagIssuer = { mode: 'pf-as', refreshToken: 'rt-secret' };
+    const first = await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    expect(first).toMatchObject({ status: 200, body: { runId: '00000000-0000-4000-8000-00000000000a' } });
+    const held = deferred();
+    fetchMock.mockImplementation((url) => url === `${PF}/pf/JWKS` ? held.onStart() : Promise.resolve(reply(200, { access_token: goodIdJag() })));
+    const oldInspect = startPost(app, '/pg/inspect', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    const second = await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect(second).toMatchObject({ status: 200, body: { runId: '00000000-0000-4000-8000-00000000000b' } });
+    held.resolve(reply(200, { keys: [] }));
+    expect((await oldInspect).status).toBe(409);
+    expect((await post(app, '/pg/inspect', { runId: '00000000-0000-4000-8000-00000000000a' })).body.error).toBe('stale_agent_run');
+  });
+
+  it('does not let a delayed issue reintroduce an ID-JAG after Start over', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldIssue = startPost(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'fresh' }) }));
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    const newAssertion = session.idJagPlayground.idJag;
+    held.resolve(reply(200, { access_token: goodIdJag({ jti: 'discarded-old' }) }));
+    expect((await oldIssue).status).toBe(409);
+    expect(session.idJagPlayground.idJag).toBe(newAssertion);
+  });
+
+  it('does not let a delayed redemption overwrite the new run access token', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const a = goodIdJag({ jti: 'run-a' });
+    const b = goodIdJag({ jti: 'run-b' });
+    const freshToken = jwt({ alg: 'RS256' }, { sub: 'new-run', aud: 'mcp' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: a }));
+    await issue(app, '00000000-0000-4000-8000-00000000000a');
+    const held = deferred();
+    fetchMock.mockImplementation((_url, options) => {
+      const body = new URLSearchParams(options.body);
+      if (body.get('subject_token_type') === 'urn:ietf:params:oauth:token-type:refresh_token') return Promise.resolve(reply(200, { access_token: b }));
+      const assertion = body.get('assertion');
+      if (assertion === b) return Promise.resolve(reply(200, { access_token: freshToken }));
+      if (assertion === a) return held.onStart();
+      throw new Error(`unexpected upstream request: ${options.body}`);
+    });
+    const oldRedeem = startPost(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    const freshRedeem = await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect(freshRedeem.status).toBe(200);
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldRedeem).status).toBe(409);
+    expect(session.idJagPlayground.accessToken).toBe(freshToken);
+    expect(JSON.stringify(session)).not.toContain(accessToken);
+  });
+
+  it('refuses a stale MCP call using the new run token both before and after the upstream call', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    fetchMock.mockResolvedValue(reply(200, { access_token: goodIdJag() }));
+    await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000a' });
+    await post(app, '/pg/issue', { runId: '00000000-0000-4000-8000-00000000000b' });
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    expect((await post(app, '/pg/call', { runId: '00000000-0000-4000-8000-00000000000a' })).status).toBe(409);
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldCall = startPost(app, '/pg/call', { runId: '00000000-0000-4000-8000-00000000000b' });
+    await held.started;
+    await post(app, '/pg/restart', { runId: '00000000-0000-4000-8000-00000000000b' });
+    held.resolve(reply(200, { result: { content: [{ type: 'text', text: 'discarded old answer' }] } }));
+    expect((await oldCall).status).toBe(409);
+    expect(session.idJagPlayground).toBeUndefined();
+  });
+
+  it('does not let a delayed legacy redemption overwrite the active Agent run', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    const freshToken = jwt({ alg: 'RS256' }, { sub: 'fresh-agent', aud: 'mcp' });
+    const held = deferred();
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockImplementationOnce(held.onStart);
+    await post(app, '/pg/issue');
+    const oldRedeem = startPost(app, '/pg/redeem');
+    await held.started;
+    await post(app, '/pg/restart');
+    fetchMock.mockResolvedValue(reply(200, { access_token: freshToken }));
+    await issue(app, '00000000-0000-4000-8000-00000000000b');
+    await post(app, '/pg/redeem', { runId: '00000000-0000-4000-8000-00000000000b' });
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldRedeem).status).toBe(409);
+    expect(session.idJagPlayground.accessToken).toBe(freshToken);
+  });
+
+  it('keeps legacy step-by-step Playground requests compatible', async () => {
+    const session = signedIn();
+    const app = appWith(session);
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }))
+      .mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    expect((await post(app, '/pg/issue')).status).toBe(200);
+    expect((await post(app, '/pg/redeem')).status).toBe(200);
+    expect(session.idJagPlayground.accessToken).toBe(accessToken);
   });
 });
 
@@ -468,6 +635,134 @@ describe('final review fixes', () => {
   });
 });
 
+
+describe('Agent runs under the production express-session middleware', () => {
+  // Real production router/session middleware, with fetch entirely stubbed. The
+  // issuer login callback and all exchanges use only test doubles below.
+  const TEST_ORIGIN = 'http://app.test';
+  let agent;
+  let sid;
+  const storedSession = () => new Promise((resolve, reject) => sessionStore.get(sid, (err, value) => err ? reject(err) : resolve(value)));
+  const agentPost = (path, body = {}, runId) => agent.post(`/api/id-jag-playground${path}`).set('Origin', TEST_ORIGIN).send({ ...body, ...(runId && { runId }) }).then((r) => r);
+  beforeEach(async () => {
+    setEnv({ ...PF_AS_ENV, APP_ORIGIN: TEST_ORIGIN, MCP_URL: 'https://mcp.test/mcp', SESSION_SECRET: 'test-session-secret' });
+    _forceMode('live');
+    netguard._reset();
+    agent = request.agent(createApp());
+    await agent.post('/api/id-jag-playground/mode').set('Origin', TEST_ORIGIN).send({ mode: 'pf-as' }).expect(200);
+    const cookie = agent.jar.getCookies(CookieAccessInfo.All).find((x) => x.name === 'idjag.sid');
+    expect(cookie, 'the production mode request must establish its test session').toBeDefined();
+    sid = decodeURIComponent(cookie.value).slice(2).split('.')[0];
+    expect((await storedSession()).idJagPlaygroundMode).toBe('pf-as');
+    fetchMock.mockResolvedValueOnce(reply(200, { id: 'stub-flow', status: 'USERNAME_PASSWORD_REQUIRED' }));
+    await agent.get('/api/id-jag-playground/issuer/pi-flow/start').expect(200);
+    const login = (await storedSession()).idJagIssuerLogin;
+    fetchMock
+      .mockResolvedValueOnce(reply(200, { status: 'COMPLETED', authorizeResponse: { code: 'stub-code', state: login.state } }))
+      .mockResolvedValueOnce(reply(200, { refresh_token: 'stub-refresh-token' }));
+    const credentials = await agent.post('/api/id-jag-playground/issuer/pi-flow/credentials').set('Origin', TEST_ORIGIN).send({ username: MOCK_USER.username, password: MOCK_USER.password });
+    expect(credentials.status).toBe(200);
+    await agent.get(`/api/id-jag-playground/issuer/callback?code=stub-code&state=${login.state}`).expect(302);
+    expect((await storedSession()).idJagIssuer.refreshToken).toBe('stub-refresh-token');
+    fetchMock.mockClear(); // only the Agent operation below counts, not the three sign-in calls
+  });
+  afterEach(() => _resetMode());
+
+  it('rejects a delayed old redemption after Reset and cannot commit its token', async () => {
+    let calls = 0;
+    fetchMock.mockImplementation(async () => {
+      calls += 1;
+      if (calls === 1) return reply(200, { access_token: goodIdJag() });
+      return reply(200, { access_token: accessToken });
+    });
+    const runId = (await agentPost('/issue', {})).body.runId;
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldRedeem = agentPost('/redeem', {}, runId);
+    await held.started;
+    expect((await agentPost('/restart', {})).status).toBe(200);
+    expect((await agentPost('/issue', { runId: '10000000-0000-4000-8000-000000000000' })).body.runId).toBe('10000000-0000-4000-8000-000000000000');
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldRedeem).body).toMatchObject({ error: 'stale_agent_run' });
+    expect((await storedSession()).idJagPlayground.accessToken).toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('rejects an old negative test after Reset instead of consuming a second redemption', async () => {
+    const held = deferred();
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() })).mockImplementationOnce(held.onStart);
+    const oldNegative = agent.post('/api/id-jag-playground/negative/replay').set('Origin', TEST_ORIGIN).send({}).then((r) => r);
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+    await agentPost('/restart', {});
+    held.resolve(reply(200, { access_token: accessToken }));
+    expect((await oldNegative).body).toMatchObject({ error: 'stale_agent_run' });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect((await storedSession()).idJagPlayground).toBeUndefined();
+  });
+
+  it.each(['replay', 'bad-signature', 'client-mismatch', 'scope-not-granted'])('starts a fresh Agent generation for %s after an earlier issue', async (id) => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'issue-a' }) }))
+      .mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'negative-b' }) }));
+    if (id === 'replay') fetchMock.mockResolvedValueOnce(reply(200, { access_token: accessToken }));
+    fetchMock.mockResolvedValueOnce(reply(400, { error: 'invalid_grant' }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    const negative = await agentPost(`/negative/${id}`, {}, '00000000-0000-4000-8000-00000000000b');
+    expect(negative).toMatchObject({ status: 200, body: { id, pass: true, error: 'invalid_grant' } });
+    expect(fetchMock).toHaveBeenCalledTimes(id === 'replay' ? 4 : 3);
+  });
+
+  it('rejects inspection of a newer token under the previous run ID', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'run-a' }) }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    fetchMock.mockResolvedValueOnce(reply(200, { keys: [] }));
+    expect((await agentPost('/inspect', {}, '00000000-0000-4000-8000-00000000000a')).status).toBe(200);
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag({ jti: 'run-b' }) }));
+    expect((await agentPost('/issue', {}, '00000000-0000-4000-8000-00000000000b')).status).toBe(200);
+    expect(await agentPost('/inspect', {}, '00000000-0000-4000-8000-00000000000a')).toMatchObject({ status: 409, body: { error: 'stale_agent_run' } });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it.each([
+    ['rate limiting without an OAuth payload', 429, {}],
+    ['a non-OAuth proxy response', 404, { error: 'proxy_not_found', message: 'No route' }],
+    ['an HTML/non-JSON upstream error', 404, {}],
+    ['a missing token in a nominal success', 200, {}],
+  ])('does not invent an OAuth refusal for %s', async (_name, status, data) => {
+    fetchMock.mockResolvedValueOnce(reply(status, data));
+    const res = await agentPost('/issue', {});
+    expect(res.status).toBe(502);
+    expect(res.body.error).toBe('id_jag_issue_failed');
+    expect(res.body.error).not.toBe('invalid_request');
+    expect(res.body.message).toContain(`HTTP ${status}`);
+  });
+
+  it('does not invent an OAuth refusal for a negative-test setup failure', async () => {
+    fetchMock.mockResolvedValueOnce(reply(429, {}));
+    const res = await agentPost('/negative/replay', {});
+    expect(res.status).toBe(502);
+    expect(res.body).toMatchObject({ error: 'id_jag_issue_failed', id: 'replay', pass: false });
+    expect(res.body.error).not.toBe('invalid_request');
+  });
+
+  it('classifies a stale transport failure as the cancelled run, not an upstream error', async () => {
+    fetchMock.mockResolvedValueOnce(reply(200, { access_token: goodIdJag() }));
+    const runId = (await agentPost('/issue', {})).body.runId;
+    const held = deferred();
+    fetchMock.mockImplementationOnce(held.onStart);
+    const oldRedeem = agentPost('/redeem', {}, runId);
+    await held.started;
+    await agentPost('/restart', {});
+    held.reject(new Error('stub transport stopped'));
+    expect((await oldRedeem).body).toMatchObject({ error: 'stale_agent_run' });
+  });
+
+  it('returns an issuer OAuth refusal with its actual status, not a 502', async () => {
+    fetchMock.mockResolvedValueOnce(reply(403, { error: 'invalid_scope', error_description: 'Stub issuer refused this scope.' }));
+    const res = await agentPost('/issue', {});
+    expect(res.status).toBe(403);
+    expect(res.body).toEqual({ error: 'invalid_scope', error_description: 'Stub issuer refused this scope.' });
+  });
+});
 
 describe('GET /as-events', () => {
   const EVENTS = (n = 7) => Array.from({ length: n }, (_, i) => ({ decision: 'accepted', jti: `${i}`.repeat(8) + '…', client_id: `c${i}` }));

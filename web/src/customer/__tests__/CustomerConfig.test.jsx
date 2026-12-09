@@ -25,7 +25,7 @@ describe("customer config in the shell", () => {
     serve({ name: "Northwind Bank", brand: { primary: "#0b6bcb", headerStart: "#0a2540", headerEnd: "#12395f" } });
     render(<AppShell><p>child</p></AppShell>);
     expect(await screen.findByText("Northwind Bank")).toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "Ping Identity" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Ping Identity", hidden: true })).toBeInTheDocument();
     // The name is painted by the render; the brand variables are set by a passive effect that React flushes afterwards.
     // Wait for the effect's own result: asserting right after the text appears raced it, and lost when the machine was busy.
     await waitFor(() => expect(root().getPropertyValue("--ping-red")).toBe("#0b6bcb"));
