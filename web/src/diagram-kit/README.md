@@ -72,16 +72,18 @@ const actions = useMemo(() => ({                           // 4. what an expande
 </PassportActions.Provider>
 ```
 
-`labels` is one item per arrow: `{ id, text, source, target, sourceHandle, targetHandle, active, dim, prefer?, style? }`; `style` is
+`labels` is one item per arrow: `{ id, text, source, target, sourceHandle, targetHandle, active, dim, prefer?, at?, style? }`; `style` is
 merged onto the label (for example `{ "--lane": ... }`, which Topology and Flow use to outline each label in its sender's lane colour). `pointFor(box, handleId)`
 says where an arrow meets a box: `sidePoint` (the middle of a side: `"t" | "b" | "l" | "r"`), `slotPoint` (eight side slots `l1`..`b2`) and
 `inOutPoint` (`in`, `out`, `back-in`, `back-out`) are exported for the handle schemes the labs use; write your own for another.
-`prefer` is a sideways nudge in px to try first (a request and its reply). Read `?box=` once on load to open a shared link's box
+`prefer` is a sideways nudge in px to try first (a request and its reply). `at: { x, y }` places that label at an exact graph-space centre
+when its caller has already proved a clear corridor; labels without `at` retain the kit's measured collision avoidance. Read `?box=` once on load to open a shared link's box
 (ignore an id that is not in the graph). Give the open box a width in your own stylesheet (`.dk-open` is on its root) and set
 `--dk-active` / `--dk-active-text` on the canvas if the active label should not be the accent colour.
 
 Labels take no clicks unless you pass `onSelect` (so the boxes under them stay draggable). The expanded details are marked `nodrag nopan
-nowheel`, so using them never moves the box or pans the canvas.
+nowheel`, so using them never moves the box or pans the canvas. `FitOpen` uses React Flow's `fitView` by default; pass `fitView` when the
+owning diagram needs to combine recording geometry, fitting and cancellation, as the Console does.
 
 ## Calls: the API calls and responses in the pop-up (owner, 2026-11-27)
 

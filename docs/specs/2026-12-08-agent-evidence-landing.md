@@ -4,7 +4,7 @@
 
 **Scope:** `feat/agent-evidence`; Tier 2; one reviewed, unmerged PR.
 
-**Status:** implemented; final exact-head review and CI pending. Shared `ConsoleViews`, including the supported external-header API and phone-sheet dismissal, is published on AI-DEMO-Standalone `main` at `a50e01ad9ef98af8a0b62e83e68bd1a193bebedd` through merged PR #1213. `8fcaee96` additionally supplies the canonical standalone-portable test/pin. The earlier blocked-page contract and unpublished-kit references are superseded. Production Mock proof is 21/21; fully intercepted Real proofs are separate from live tenant coverage, which remains absent. Current results and known checker findings are recorded in `docs/FINAL-UI-CONVERSION.md`.
+**Status:** base integration merged through #54; the 2026-12-10 Console follow-up is implemented locally with final exact-head review and CI pending. Earlier production Mock proof is 21/21; fully intercepted Real proofs are separate from live tenant coverage, which remains absent. The current re-vendor, geometry/reveal results and remaining shared-kit visual exceptions are recorded in `2026-12-10-console-ui-standard.md` and `../FINAL-UI-CONVERSION.md`.
 
 ## Goal
 

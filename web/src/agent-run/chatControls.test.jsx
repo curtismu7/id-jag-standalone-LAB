@@ -137,6 +137,105 @@ describe("Opt-in multi-line composer", () => {
     expect(pick).not.toHaveBeenCalled();
   });
 
+  test("a pick is typed into the box a few characters at a time, then sent once; editing it calls the send off", () => {
+    vi.useFakeTimers();
+    const before = window.matchMedia;
+    window.matchMedia = (query) => ({ matches: false, media: query, addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      const send = vi.fn();
+      const groups = [{ label: "Prompts", items: [{ id: "a", text: "book me a seat", onPick: vi.fn() }] }];
+      render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups }} composer={{ kind: "chat", onSubmit: send }} />);
+      const input = screen.getByTestId("composer-input");
+      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
+      expect(input).toHaveValue("");
+      act(() => { vi.advanceTimersByTime(25); });
+      expect(input).toHaveValue("b");
+      fireEvent.submit(input.closest("form"));
+      expect(send).not.toHaveBeenCalled(); // half typed
+      act(() => { vi.advanceTimersByTime(1000); });
+      expect(input).toHaveValue("book me a seat");
+      expect(send).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(send).toHaveBeenCalledExactlyOnceWith("book me a seat");
+      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
+      act(() => { vi.advanceTimersByTime(50); });
+      fireEvent.change(input, { target: { value: "mine" } });
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(input).toHaveValue("mine");
+      expect(send).toHaveBeenCalledOnce();
+    } finally {
+      window.matchMedia = before;
+      vi.useRealTimers();
+    }
+  });
+
+  test("a tick already in progress cannot re-arm after the visitor types", () => {
+    vi.useFakeTimers();
+    const before = window.matchMedia;
+    const realSetTimeout = globalThis.setTimeout;
+    const realClearTimeout = globalThis.clearTimeout;
+    const ticks = [];
+    vi.stubGlobal("setTimeout", (callback, delay, ...args) => {
+      if (delay !== 25) return realSetTimeout(callback, delay, ...args);
+      const timer = { callback, cleared: false };
+      ticks.push(timer);
+      return timer;
+    });
+    vi.stubGlobal("clearTimeout", (timer) => {
+      if (timer && typeof timer === "object" && "cleared" in timer) timer.cleared = true;
+      else realClearTimeout(timer);
+    });
+    window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      const send = vi.fn();
+      const groups = [{ label: "Prompts", items: [{ id: "a", text: "book me a seat", onPick: vi.fn() }] }];
+      render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups }} composer={{ kind: "chat", onSubmit: send }} />);
+      const input = screen.getByTestId("composer-input");
+      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
+      expect(ticks).toHaveLength(1);
+      act(() => { ticks[0].callback(); });
+      expect(input).toHaveValue("b");
+      expect(ticks).toHaveLength(2);
+      act(() => {
+        ticks[1].callback();
+        fireEvent.change(input, { target: { value: "my own request" } });
+      });
+      expect(input).toHaveValue("my own request");
+      expect(ticks).toHaveLength(3); // this stale re-arm is the defect on unfixed code
+      expect(ticks[2].cleared).toBe(true);
+      act(() => { ticks[2].callback(); });
+      expect(input).toHaveValue("my own request");
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllGlobals();
+      window.matchMedia = before;
+      vi.useRealTimers();
+    }
+  });
+
+  test("ArrowUp during animated filling cancels the old pick and its automatic send", () => {
+    vi.useFakeTimers();
+    const before = window.matchMedia;
+    window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
+    try {
+      const send = vi.fn();
+      const groups = [{ label: "Prompts", items: [{ id: "a", text: "book me a seat", onPick: vi.fn() }] }];
+      render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups }} composer={{ kind: "chat", history: ["remembered request"], onSubmit: send }} />);
+      const input = screen.getByTestId("composer-input");
+      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
+      act(() => { vi.advanceTimersByTime(50); });
+      expect(input).toHaveValue("bo");
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(input).toHaveValue("remembered request");
+      act(() => { vi.advanceTimersByTime(3000); });
+      expect(input).toHaveValue("remembered request");
+      expect(send).not.toHaveBeenCalled();
+    } finally {
+      window.matchMedia = before;
+      vi.useRealTimers();
+    }
+  });
+
   test("the ordinary composer remains a one-line input", () => {
     render(<AgentColumn agent={agent} turns={[]} composer={{ kind: "chat", onSubmit() {} }} />);
     expect(screen.getByTestId("composer-input").tagName).toBe("INPUT");
@@ -169,6 +268,19 @@ describe("Start over", () => {
     expect(document.activeElement).toBe(screen.getByTestId("composer-input"));
     expect(screen.queryByTestId("start-over")).toBeNull();
   });
+  test("a rejected lab reset preserves a controlled draft, local chat and the success announcement", async () => {
+    let draft = "Keep this draft";
+    const reset = vi.fn().mockRejectedValue(new Error("reset failed"));
+    render(<AgentColumn agent={agent} turns={[done]} onStartOver={reset}
+      composer={{ kind: "chat", value: draft, onChange: (value) => { draft = value; }, onSubmit: () => {} }} />);
+    act(() => { startOver().native(); });
+    await settle();
+    expect(reset).toHaveBeenCalledOnce();
+    expect(screen.getByTestId("composer-input")).toHaveValue("Keep this draft");
+    expect(screen.getByText("refund $5", { selector: ".turn__said" })).toBeInTheDocument();
+    expect(screen.getByTestId("start-over-announce")).toBeEmptyDOMElement();
+  });
+
   test("each Start over bumps the generation", async () => {
     const f = vi.fn();
     render(<Lab onStartOver={f} />);

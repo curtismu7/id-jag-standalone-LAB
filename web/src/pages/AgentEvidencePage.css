@@ -9,3 +9,17 @@
 .agent-evidence-explain h2 { font-size: 1.1rem; }
 .agent-evidence-explain p:last-child { margin-bottom: 0; }
 @media (max-width: 600px) { .agent-evidence-page { padding: var(--s-3); } .agent-evidence-intro h1 { font-size: 1.25rem; } }
+
+/*
+ * Console acceptance needs fourteen fewer pixels at 1600 × 800. Tighten
+ * desktop-only intro spacing; keep text, the 240px diagram, kit widths and phone rules.
+ */
+@media (min-width: 1550px) and (max-height: 900px) {
+  .console-view > .console-intro { margin-bottom: 0; }
+}
+/* A full-width <details> stretch reserves the whole actor row during an open-card
+   fit. Reserve only its visible summary; the kit then keeps actors and captions
+   below the legend without shrinking this lab's short, supplied desktop graph. */
+@media (min-width: 601px) {
+  .console-view .console-flow-legend:not([open]) { width: fit-content; }
+}
