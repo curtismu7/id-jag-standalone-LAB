@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, within } from "@te
 import { useEffect, useState } from "react";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import AgentColumn from "./AgentColumn";
+import { STARTUP_GREETING } from "./startupGreeting";
 import AgentRunLayout from "./AgentRunLayout";
 import ConsumerStarter from "./ConsumerStarter";
 import ConsumerViews from "./ConsumerViews";
@@ -44,16 +45,16 @@ describe("ConsumerStarter (29.8)", () => {
   test("greets by first name and offers three suggestions from the prompts, hand-offs left out; each sends", () => {
     const pick = vi.fn();
     render(<ConsumerStarter user="alex.morgan" prompts={[prompts[3], ...prompts]} onPick={pick} />);
-    expect(screen.getByRole("heading")).toHaveTextContent("Hi Alex, how can I help?");
+    expect(screen.getByRole("heading")).toHaveTextContent(STARTUP_GREETING);
     const chips = within(screen.getByTestId("ca-starter")).getAllByRole("button");
     expect(chips.map((c) => c.textContent)).toEqual([prompts[0].text, prompts[1].text, prompts[2].text]);
     fireEvent.click(chips[1]);
     expect(pick).toHaveBeenCalledWith(prompts[1].text);
   });
-  test("busy: a suggestion says so and sends nothing; the greeting is the one override", () => {
+  test("busy: a suggestion says so and sends nothing; only explicit false opts out", () => {
     const pick = vi.fn();
-    render(<ConsumerStarter user="" prompts={prompts} onPick={pick} busy greeting="Where to next?" />);
-    expect(screen.getByRole("heading")).toHaveTextContent("Where to next?");
+    render(<ConsumerStarter user="alex" prompts={prompts} onPick={pick} busy greeting={false} />);
+    expect(screen.getByRole("heading")).toHaveTextContent("Hi Alex, how can I help?");
     const chip = screen.getAllByRole("button")[0];
     expect(chip).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(chip);
@@ -517,7 +518,7 @@ describe("ConsumerViews (29.1-29.3)", () => {
     expect(screen.getByTestId("site")).toBeInTheDocument();
     const panel = screen.getByTestId("site-panel");
     expect(within(panel).getByTestId("agent-column")).toBeInTheDocument();
-    expect(within(panel).getByTestId("ca-starter")).toHaveTextContent("Hi Alex");
+    expect(within(panel).getByTestId("ca-starter")).toHaveTextContent(STARTUP_GREETING);
     expect(panel.querySelector('.ca[data-view="panel"]')).not.toBeNull();
     expect(screen.queryByTestId("evidence")).toBeNull();
   });

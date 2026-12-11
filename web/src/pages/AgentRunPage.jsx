@@ -111,7 +111,7 @@ export default function AgentRunPage({ onViewChange }) {
     agent={agentInfo}
     status={busy ? "working" : "ready"}
     now={nowOf(revealed)} live={revealed}
-    starter={{ title: "Try the ID-JAG playground as an agent run", blurb: "Choose a preset to fill and run it, or type a request and press Send. The same deterministic engine powers the Playground; no model is used." }}
+    starter={{ title: "Try the ID-JAG playground as an agent run", greeting: false, blurb: "Choose a preset to fill and run it, or type a request and press Send. The same deterministic engine powers the Playground; no model is used." }}
     turns={turns} scrollKey={turns.length} picker={picker} composer={composer}
   />;
   const evidence = <EvidenceColumn

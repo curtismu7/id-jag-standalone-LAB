@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { vi } from "vitest";
 
 const { run, useAppMode } = vi.hoisted(() => ({ run: vi.fn(), useAppMode: vi.fn() }));
@@ -37,6 +37,12 @@ test("one All prompts picker fills the composer; Send drives the matched engine"
   await waitFor(() => expect(run).toHaveBeenCalledWith("Get my account data through ID-JAG", { live: false, client: { stub: true }, signal: expect.any(AbortSignal) }));
   expect(await screen.findByText("Account data returned by get_record.")).toBeInTheDocument();
   expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
+});
+
+test("the lab starter keeps its ID-JAG greeting instead of the AirGuard default", () => {
+  render(<AgentEvidencePage />);
+  expect(screen.getByRole("heading", { level: 2, name: "Try the ID-JAG playground as an agent run" })).toBeInTheDocument();
+  expect(screen.queryByText("Welcome to Ping Air Agent, how can I help?")).toBeNull();
 });
 
 test("Start over aborts the discarded run and clears its UI", async () => {
@@ -91,10 +97,35 @@ test("Real uses the same page, stubbed run and preflight wiring, with a REAL bad
   expect(await screen.findByTestId("verdict-banner")).toHaveTextContent("REFUSED");
 });
 
-test("the Console draws the lab's own actors before any run, not a blank diagram", () => {
-  render(<AgentEvidencePage />);
-  expect(screen.getByTestId("console-view")).toBeInTheDocument();
+test("the Console has the lead, four steps, full-width initial diagram, then the composer below it", () => {
+  const { container } = render(<AgentEvidencePage />);
+  const console = screen.getByTestId("console-view");
+  expect(within(console).getByRole("heading", { level: 1, name: "ID-JAG Agent Console" }).parentElement.nextElementSibling).toHaveClass("console-summary");
+  expect(screen.getByRole("list", { name: "How the agent works" }).children).toHaveLength(4);
+  expect(container.querySelector(".console-intro").nextElementSibling).toHaveClass("console-diagram");
+  expect(container.querySelector(".console-diagram").nextElementSibling).toHaveClass("console-grid");
+  expect(console.querySelector(".console-diagram")).toContainElement(console.ownerDocument.querySelector(".console-diagram__canvas"));
+  expect(console.querySelector(".console-chat")).toContainElement(screen.getByTestId("composer-input"));
+  expect(screen.getByTestId("console-diagram-canvas")).toHaveStyle({ height: "226px" });
   expect(screen.getByTestId("topology-canvas")).toBeInTheDocument();
   expect(screen.queryByTestId("topology-empty")).toBeNull();
-  expect(screen.getByTestId("console-empty-run")).toBeInTheDocument(); // the hint stays; the diagram is not lit
+  for (const id of ["agent", "bff", "idp", "mcp-as", "mcp"]) expect(screen.getByTestId(`tp-node-${id}`)).toBeInTheDocument();
+  expect(screen.getByTestId("console-empty-run")).toBeInTheDocument();
+});
+
+test("a reported hop lights its own route on the full initial cast; Reset restores the first view", async () => {
+  run.mockResolvedValue(success);
+  render(<AgentEvidencePage />);
+  const positions = () => ["agent", "bff", "idp", "mcp-as", "mcp"].map((id) => document.querySelector(`[data-id="${id}"]`)?.getAttribute("transform"));
+  const before = positions();
+  fireEvent.click(screen.getByTestId("console-prompt-account"));
+  await screen.findByText("Account data returned by get_record.");
+  expect(screen.getByTestId("topology-canvas")).toHaveTextContent("1. Call resource API");
+  expect(positions()).toEqual(before);
+  for (const id of ["agent", "bff", "idp", "mcp-as", "mcp"]) expect(screen.getByTestId(`tp-node-${id}`)).toBeInTheDocument();
+  act(() => { window.dispatchEvent(new CustomEvent("lab:top-menu-reset")); });
+  expect(screen.getByTestId("composer-input")).toHaveValue("");
+  expect(screen.queryByText("Account data returned by get_record.")).toBeNull();
+  expect(screen.queryByText("1. Call resource API")).toBeNull();
+  for (const id of ["agent", "bff", "idp", "mcp-as", "mcp"]) expect(screen.getByTestId(`tp-node-${id}`)).toBeInTheDocument();
 });
