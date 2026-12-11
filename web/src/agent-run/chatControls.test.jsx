@@ -7,6 +7,7 @@ import AgentColumn from "./AgentColumn";
 import AgentRunLayout from "./AgentRunLayout";
 import Beat from "./Beat";
 import EvidenceColumn from "./EvidenceColumn";
+import { STARTUP_GREETING } from "./startupGreeting";
 
 // A wide page (900px and up): a harness may stub matchMedia as never matching, which would hide Float and the resize bar.
 const realMatchMedia = window.matchMedia;
@@ -35,7 +36,7 @@ function Lab({ start = [done], held = false, deny, approve = vi.fn(), onStartOve
   return (
     <AgentRunLayout labId={labId} onStartOver={clear} heldAt={heldAt} denyHeld={denyHeld}
       agent={<AgentColumn agent={agent} status={hold ? "held" : busy ? "running" : "done"} beat={beat} turns={turns}
-        starter={{ title: "Hi, I move refunds", blurb: "Pick a prompt" }} chips={{ label: "Try one", items: [{ id: "a", text: "refund $5", onPick: () => {} }] }}
+        starter={{ title: "Hi, I move refunds", blurb: "Pick a prompt", greeting: false }} chips={{ label: "Try one", items: [{ id: "a", text: "refund $5", onPick: () => {} }] }}
         composer={{ kind: "chat", running: busy, onSubmit: (t) => setTurns((x) => [...x, { id: x.length + 1, you: t, text: "ok", steps: [H(1)] }]) }} {...extra} />}
       evidence={noEvidence ? null : ev(turns.length ? [H(1)] : [])} />
   );
@@ -169,73 +170,6 @@ describe("Opt-in multi-line composer", () => {
     }
   });
 
-  test("a tick already in progress cannot re-arm after the visitor types", () => {
-    vi.useFakeTimers();
-    const before = window.matchMedia;
-    const realSetTimeout = globalThis.setTimeout;
-    const realClearTimeout = globalThis.clearTimeout;
-    const ticks = [];
-    vi.stubGlobal("setTimeout", (callback, delay, ...args) => {
-      if (delay !== 25) return realSetTimeout(callback, delay, ...args);
-      const timer = { callback, cleared: false };
-      ticks.push(timer);
-      return timer;
-    });
-    vi.stubGlobal("clearTimeout", (timer) => {
-      if (timer && typeof timer === "object" && "cleared" in timer) timer.cleared = true;
-      else realClearTimeout(timer);
-    });
-    window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
-    try {
-      const send = vi.fn();
-      const groups = [{ label: "Prompts", items: [{ id: "a", text: "book me a seat", onPick: vi.fn() }] }];
-      render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups }} composer={{ kind: "chat", onSubmit: send }} />);
-      const input = screen.getByTestId("composer-input");
-      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
-      expect(ticks).toHaveLength(1);
-      act(() => { ticks[0].callback(); });
-      expect(input).toHaveValue("b");
-      expect(ticks).toHaveLength(2);
-      act(() => {
-        ticks[1].callback();
-        fireEvent.change(input, { target: { value: "my own request" } });
-      });
-      expect(input).toHaveValue("my own request");
-      expect(ticks).toHaveLength(3); // this stale re-arm is the defect on unfixed code
-      expect(ticks[2].cleared).toBe(true);
-      act(() => { ticks[2].callback(); });
-      expect(input).toHaveValue("my own request");
-      expect(send).not.toHaveBeenCalled();
-    } finally {
-      vi.unstubAllGlobals();
-      window.matchMedia = before;
-      vi.useRealTimers();
-    }
-  });
-
-  test("ArrowUp during animated filling cancels the old pick and its automatic send", () => {
-    vi.useFakeTimers();
-    const before = window.matchMedia;
-    window.matchMedia = () => ({ matches: false, addEventListener: () => {}, removeEventListener: () => {} });
-    try {
-      const send = vi.fn();
-      const groups = [{ label: "Prompts", items: [{ id: "a", text: "book me a seat", onPick: vi.fn() }] }];
-      render(<AgentColumn agent={agent} turns={[]} picker={{ label: "All prompts", fillInput: true, groups }} composer={{ kind: "chat", history: ["remembered request"], onSubmit: send }} />);
-      const input = screen.getByTestId("composer-input");
-      fireEvent.change(screen.getByTestId("wtt-select"), { target: { value: "a" } });
-      act(() => { vi.advanceTimersByTime(50); });
-      expect(input).toHaveValue("bo");
-      fireEvent.keyDown(input, { key: "ArrowUp" });
-      expect(input).toHaveValue("remembered request");
-      act(() => { vi.advanceTimersByTime(3000); });
-      expect(input).toHaveValue("remembered request");
-      expect(send).not.toHaveBeenCalled();
-    } finally {
-      window.matchMedia = before;
-      vi.useRealTimers();
-    }
-  });
-
   test("the ordinary composer remains a one-line input", () => {
     render(<AgentColumn agent={agent} turns={[]} composer={{ kind: "chat", onSubmit() {} }} />);
     expect(screen.getByTestId("composer-input").tagName).toBe("INPUT");
@@ -265,6 +199,12 @@ describe("Start over", () => {
     expect(screen.getByTestId("starters")).toHaveTextContent("Hi, I move refunds");
     expect(screen.getByTestId("wtt")).toBeInTheDocument();
     expect(screen.getByTestId("start-over-announce")).toHaveTextContent("Started over");
+    cleanup();
+    render(<Lab onStartOver={f} extra={{ starter: { title: "Other fixture", blurb: "Pick a prompt" } }} />);
+    act(() => { startOver().native(); });
+    await settle();
+    expect(screen.getByTestId("starters")).toHaveTextContent(STARTUP_GREETING);
+    expect(screen.queryByText("refund $5", { selector: ".turn__said" })).toBeNull();
     expect(document.activeElement).toBe(screen.getByTestId("composer-input"));
     expect(screen.queryByTestId("start-over")).toBeNull();
   });

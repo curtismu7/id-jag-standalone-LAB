@@ -1,6 +1,6 @@
 # ID-JAG Console UI-standard fix spec
 
-**Status:** implemented locally with measured visual exceptions; independent exact-diff review PASS with no P0–P3 findings; exact-head CI pending publication. Complete suite **3,405 PASS / 1 SKIP**, 647-module production build, ten pin-history checks and criteria 24–29 PASS. Production-Mock desktop/phone and isolated Compose flows pass. Criterion 8 remains unmet; post-run route fitting, route reveal and some composer visibility remain shared-kit defects. See `../FINAL-UI-CONVERSION.md` for the measured evidence and screenshots.
+**Status:** canonical `3f215b15` agent-run re-vendor and four-case current-image browser matrix implemented locally; independent exact-patch review and exact-head CI pending. Complete final isolated local suite **3,470 PASS / 1 optional canonical SKIP**, 659-module production build and ten pin-history checks PASS. The lab-owned `greeting: false` integration retains the ID-JAG starter title with a failing-first regression; no canonical byte was edited for it. Scoped current-canonical agent-standard is **24 FAIL / 25–29 PASS**: it requires an out-of-scope current `shared/story` re-vendor because `web/src/story/autoHost.js` differs. Post-run actor sizing and route reveal pass the remeasure; post-run Send visibility and criterion 8 column fill fail in all four cases. Initial/Reset Send visibility passes at 1000px (bottom 873.17px) and misses the 800px viewport by 65.17px in both themes (bottom 865.17px). Old review/CI and visual measurements do not apply to this refreshed head. See `../FINAL-UI-CONVERSION.md` for the measured evidence and remaining failures.
 
 ## Goal
 
@@ -9,7 +9,7 @@ Bring the existing Console and Details experience onto the current merged UI sta
 ## Acceptance criteria
 
 1. The request-flow diagram precedes the Console, spans its panel, and is never side by side with chat. Five initial actors are readable, use the available width, and appear at first load.
-2. The lead remains directly under the title and above all four steps. The initial diagram uses the shared 240px desktop canvas and stays resizable.
+2. The lead remains directly under the title and above all four steps. The initial diagram uses the shared auto-fitted desktop canvas (226px for this five-actor graph at the measured desktop layout) and stays resizable between 120px and 720px.
 3. At 1600x1000 and a laptop-height desktop viewport, in light and dark, the prompt and Send are fully visible on first load and after Reset.
 4. Revealed hops light the diagram progressively. Reset clears the run and restores all initial actors and the diagram without losing the required controls.
 5. Show details preserves draft, turns, selected evidence and the same mounted agent. The playground, its workbench and other routes retain their behavior.

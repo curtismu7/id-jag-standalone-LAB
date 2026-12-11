@@ -12,7 +12,7 @@
 
 /*
  * Console acceptance needs fourteen fewer pixels at 1600 × 800. Tighten
- * desktop-only intro spacing; keep text, the 240px diagram, kit widths and phone rules.
+ * desktop-only intro spacing; keep text, the auto-fitted diagram, kit widths and phone rules.
  */
 @media (min-width: 1550px) and (max-height: 900px) {
   .console-view > .console-intro { margin-bottom: 0; }

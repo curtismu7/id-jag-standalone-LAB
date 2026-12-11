@@ -89,6 +89,37 @@ describe("Topology", () => {
     expect(pos()).toEqual(before);
   });
 
+  it("recomputes automatic supplied-graph height after dragging an actor in either direction", () => {
+    const graph = { nodes: [{ id: "app", x: 0, y: 0 }, { id: "as1", x: 300, y: 0 }], edges: [{ id: "request", source: "app", target: "as1", straight: true }] };
+    const onGeometryChange = vi.fn();
+    render(<TopologyView graph={graph} hops={[]} shown={[]} futureEdges fitRoutes runKey="drag-supplied-height" onGeometryChange={onGeometryChange} />);
+    const initial = onGeometryChange.mock.calls.at(-1)[0];
+    expect(initial).toBe(120);
+    act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: true, position: { x: 8, y: 1000 } }]); });
+    // A dragged desktop actor can grow the automatic canvas to its established 420px cap.
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBe(420);
+    act(() => { rf.last.onNodesChange([{ type: "position", id: "app", dragging: false, position: { x: 8, y: 0 } }]); });
+    expect(onGeometryChange.mock.calls.at(-1)[0]).toBe(initial);
+  });
+
+  it("publishes automatic height when revealing an appended supplied detour at unchanged actor positions", () => {
+    const graph = { nodes: [{ id: "app" }, { id: "api" }], edges: [{ source: "app", target: "api" }] };
+    const first = H(1, "app", "api");
+    const second = H(2, "app", "api");
+    const onGeometryChange = vi.fn();
+    const props = { graph, futureEdges: true, fitRoutes: true, runKey: "reveal-height", onGeometryChange };
+    const rendered = render(<TopologyView {...props} hops={[first, second]} shown={[]} />);
+    expect(onGeometryChange).toHaveBeenLastCalledWith(120);
+    rendered.rerender(<TopologyView {...props} hops={[first, second]} shown={[first]} />);
+    // The first record joins the neutral supplied straight route; no detour has been revealed yet.
+    expect(rf.last.edges).toHaveLength(1);
+    expect(onGeometryChange).toHaveBeenLastCalledWith(120);
+    rendered.rerender(<TopologyView {...props} hops={[first, second]} shown={[first, second]} />);
+    expect(rf.last.edges).toHaveLength(2);
+    expect(rf.last.edges[1]).toMatchObject({ id: "h2", sourceHandle: "s-t", targetHandle: "t-t", data: { sag: 44 } });
+    expect(onGeometryChange).toHaveBeenLastCalledWith(196);
+  });
+
   it("reflows only after a measured supplied phone fit fails, preserving edge identity and explicit Reset", async () => {
     phoneViewport = true;
     class MeasuredResize { constructor(callback) { this.callback = callback; } observe(element) { this.callback([{ target: element, contentRect: { width: 313, height: 360 } }]); } unobserve() {} disconnect() {} }
@@ -113,13 +144,18 @@ describe("Topology", () => {
     const wide = [{ id: "app", x: 0, y: 220 }, { id: "as1", x: 520, y: 0 }, { id: "as2", x: 520, y: 440 }, { id: "mcp", x: 1040, y: 440 }];
     const graph = { nodes: wide, edges: [{ id: "request", source: "app", target: "as1", label: "Password grant", sourceHandle: "s-l", targetHandle: "t-r", sag: 77 }] };
     const onSelect = vi.fn();
+    const onGeometryChange = vi.fn();
     const shown = [];
-    const rendered = render(<TopologyView graph={graph} hops={[]} shown={shown} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />);
+    const rendered = render(<TopologyView graph={graph} hops={[]} shown={shown} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} onGeometryChange={onGeometryChange} />);
     await waitFor(() => expect(pos()).toEqual({ app: { x: 0, y: 0 }, as1: { x: 163, y: 0 }, as2: { x: 163, y: 108 }, mcp: { x: 0, y: 108 } }));
+    // Two effective rows at y=0/108 give 108 + 96 + 36 = 240px; old y=440 geometry would be larger.
+    expect(onGeometryChange).toHaveBeenLastCalledWith(240);
     await waitFor(() => expect(document.querySelector(".tp-canvas")?.dataset.fit).toBe("true"));
     expect(rf.last.edges.map((edge) => edge.id)).toEqual(["request"]);
     expect(rf.last.edges[0]).toMatchObject({ sourceHandle: "s-l", targetHandle: "t-r", data: { sag: 77 } });
-    expect(document.querySelectorAll(".dk-label")).toHaveLength(0); // no revelation from supplied labels
+    // Authored neutral geometry is described even before a run; no returned evidence is invented.
+    expect(screen.getByTestId("dk-label-request")).toHaveTextContent("Password grant");
+    expect(rf.last.edges[0].className).toMatch(/tp-edge--future/);
     const recorded = { n: 1, from: "app", to: "as1", verdict: "ok", title: "Recorded password grant" };
     const revealed = <TopologyView graph={graph} hops={[recorded]} shown={[recorded]} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />;
     const pending = <TopologyView graph={graph} hops={[recorded]} shown={[]} futureEdges fitRoutes runKey="phone-supplied" onSelect={onSelect} />;

@@ -39,6 +39,12 @@ test("one All prompts picker fills the composer; Send drives the matched engine"
   expect(screen.getByTestId("verdict-banner")).toHaveTextContent("ALLOWED");
 });
 
+test("the lab starter keeps its ID-JAG greeting instead of the AirGuard default", () => {
+  render(<AgentEvidencePage />);
+  expect(screen.getByRole("heading", { level: 2, name: "Try the ID-JAG playground as an agent run" })).toBeInTheDocument();
+  expect(screen.queryByText("Welcome to Ping Air Agent, how can I help?")).toBeNull();
+});
+
 test("Start over aborts the discarded run and clears its UI", async () => {
   run.mockImplementation((_text, { signal }) => new Promise((_ok, fail) => { signal.addEventListener("abort", () => fail(signal.reason), { once: true }); }));
   render(<AgentEvidencePage />);
@@ -100,7 +106,7 @@ test("the Console has the lead, four steps, full-width initial diagram, then the
   expect(container.querySelector(".console-diagram").nextElementSibling).toHaveClass("console-grid");
   expect(console.querySelector(".console-diagram")).toContainElement(console.ownerDocument.querySelector(".console-diagram__canvas"));
   expect(console.querySelector(".console-chat")).toContainElement(screen.getByTestId("composer-input"));
-  expect(screen.getByTestId("console-diagram-canvas")).toHaveStyle({ height: "240px" });
+  expect(screen.getByTestId("console-diagram-canvas")).toHaveStyle({ height: "226px" });
   expect(screen.getByTestId("topology-canvas")).toBeInTheDocument();
   expect(screen.queryByTestId("topology-empty")).toBeNull();
   for (const id of ["agent", "bff", "idp", "mcp-as", "mcp"]) expect(screen.getByTestId(`tp-node-${id}`)).toBeInTheDocument();

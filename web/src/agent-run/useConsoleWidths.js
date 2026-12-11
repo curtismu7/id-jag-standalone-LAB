@@ -225,31 +225,38 @@ export function useEvidenceHeight(labId, panel, collapsed, fill = 0) {
   return { height, handle };
 }
 
-export function useDiagramHeight(labId) {
+export function useDiagramHeight(labId, { fitContent = false } = {}) {
   const phone = useMediaQuery("(max-width: 1100px)");
   const key = `agentRun.console-diagram-height:${labId}`;
-  const initial = phone ? 200 : 240;
+  const initial = phone ? 120 : 120;
   const [height, setHeight] = useState(() => {
-    try { const value = Number(localStorage.getItem(key)); return value >= 160 && value <= 720 ? value : initial; } catch { return initial; }
+    try { const value = Number(localStorage.getItem(key)); return value >= 120 && value <= 720 ? value : null; } catch { return null; }
   });
+  const [measured, setMeasured] = useState(initial);
+  const onMeasure = useCallback((next) => {
+    const value = Math.max(120, Math.min(720, Math.round(next || 120)));
+    setMeasured((old) => old === value ? old : value);
+  }, []);
   const stopDrag = useRef(() => {});
   useEffect(() => () => stopDrag.current(), []);
   const resize = (next) => {
-    const value = Math.max(160, Math.min(720, Math.round(next)));
+    const value = next == null ? null : Math.max(120, Math.min(720, Math.round(next)));
     setHeight(value);
-    try { localStorage.setItem(key, String(value)); } catch { /* page only */ }
+    try { value == null ? localStorage.removeItem(key) : localStorage.setItem(key, String(value)); } catch { /* page only */ }
   };
+  const currentHeight = height ?? (fitContent ? measured : initial);
   const onKeyDown = (event) => {
-    const steps = { ArrowUp: -40, ArrowDown: 40, Home: 160, End: 720 };
+    if (event.key === "Enter" || event.key === "Delete") { event.preventDefault(); resize(null); return; }
+    const steps = { ArrowUp: -40, ArrowDown: 40, Home: 120, End: 720 };
     if (!(event.key in steps)) return;
     event.preventDefault();
-    resize(event.key === "ArrowUp" || event.key === "ArrowDown" ? height + steps[event.key] : steps[event.key]);
+    resize(event.key === "ArrowUp" || event.key === "ArrowDown" ? currentHeight + steps[event.key] : steps[event.key]);
   };
   const onPointerDown = (event) => {
     if (event.button !== 0 || event.ctrlKey) return;
     event.preventDefault();
     stopDrag.current();
-    const startY = event.clientY, startHeight = height;
+    const startY = event.clientY, startHeight = currentHeight;
     event.currentTarget.setPointerCapture?.(event.pointerId);
     const move = (e) => resize(startHeight + e.clientY - startY);
     const up = () => {
@@ -263,9 +270,7 @@ export function useDiagramHeight(labId) {
     window.addEventListener("pointerup", up);
     window.addEventListener("pointercancel", up);
   };
-  // Dragged past the default, the graph grows with the canvas, up to 2x.
-  const maxZoom = Math.min(2, Math.max(1, height / initial));
-  return { height, maxZoom, onKeyDown, onPointerDown };
+  return { height: currentHeight, onMeasure, onKeyDown, onPointerDown, onDoubleClick: () => resize(null) };
 }
 
 // The room between the top of the Console grid and the bottom of the page (44px: the padding below the grid).
